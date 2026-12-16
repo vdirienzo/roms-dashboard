@@ -8,9 +8,9 @@ from unittest import mock
 
 from roms_dashboard.app import DashboardApp, ScanWorker, default_cache_path
 from roms_dashboard.model import Snapshot, SystemStats, load_snapshot
+from roms_dashboard.settings import Settings, load_settings
 from roms_dashboard.ui.canvas import Canvas
-from roms_dashboard.ui.state import DashboardState
-from roms_dashboard.ui import views
+from roms_dashboard.ui.state import SETTINGS_TAB, DashboardState
 
 
 class FakeBackend:
@@ -178,6 +178,147 @@ class DashboardAppTests(unittest.TestCase):
             self.assertEqual(
                 default_cache_path(), "/userdata/system/tools/roms-dashboard/cache.json"
             )
+
+
+class SettingsAppTests(unittest.TestCase):
+    def make_state(self, **kwargs):
+        return DashboardState(
+            Snapshot(
+                systems=[
+                    SystemStats(
+                        name="snes",
+                        display_name="SNES",
+                        games=10,
+                        size_bytes=100,
+                        extensions={"sfc": 10},
+                        ext_sizes={"sfc": 100},
+                    )
+                ]
+            ),
+            **kwargs,
+        )
+
+    def canvas(self, state):
+        return Canvas(640, 480, state.theme.bg)
+
+    def test_leaving_the_settings_tab_saves_only_when_something_changed(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            for _ in range(4):
+                app.handle_action("next_view")
+            self.assertEqual(state.tab, SETTINGS_TAB)
+            app.handle_action("next_view")  # leaves to tab 0, nothing changed
+            self.assertEqual(state.tab, 0)
+            self.assertFalse(os.path.exists(path))
+            for _ in range(4):
+                app.handle_action("next_view")
+            for _ in range(3):
+                app.handle_action("down")  # theme row
+            app.handle_action("right")  # matrix
+            app.handle_action("back")  # leaves to the tab we came from and saves
+            self.assertEqual(state.tab, 3)
+            self.assertEqual(load_settings(path), Settings(theme="matrix"))
+
+    def test_quitting_saves(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            app.handle_action("accept")  # sync_on_start OFF
+            app.handle_action("quit")
+            self.assertEqual(load_settings(path), Settings(sync_on_start=False))
+
+    def test_save_error_is_kept_in_the_state_and_retried(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            app.handle_action("accept")
+            with mock.patch(
+                "roms_dashboard.app.save_settings", side_effect=OSError("read-only")
+            ):
+                app.handle_action("back")
+            self.assertIn("read-only", state.settings_error)
+            self.assertTrue(state.settings_dirty)
+            app.handle_action("quit")  # retries and succeeds
+            self.assertEqual(state.settings_error, "")
+            self.assertEqual(load_settings(path), Settings(sync_on_start=False))
+
+    def test_no_settings_path_never_writes(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), self.canvas(state))
+        state.set_tab(SETTINGS_TAB)
+        app.handle_action("accept")
+        app.handle_action("quit")
+        self.assertTrue(state.settings_dirty)
+
+    def test_force_sync_starts_one_worker_and_is_ignored_while_scanning(self):
+        state = self.make_state()
+        workers = []
+
+        def factory():
+            worker = FakeWorker()
+            workers.append(worker)
+            return worker
+
+        app = DashboardApp(
+            state, FakeBackend([]), self.canvas(state), scan_factory=factory
+        )
+        state.set_tab(SETTINGS_TAB)
+        app.handle_action("down")  # force_sync row
+        app.handle_action("accept")
+        self.assertEqual(len(workers), 1)
+        self.assertTrue(workers[0].started)
+        self.assertTrue(state.scanning)
+        app.handle_action("accept")  # ignored while scanning
+        self.assertEqual(len(workers), 1)
+        workers[0].finished = True
+        workers[0].snapshot = Snapshot(
+            systems=[SystemStats(name="gb", display_name="Game Boy", games=3)]
+        )
+        app.check_worker()
+        self.assertFalse(state.scanning)
+        self.assertEqual([s.name for s in state.snapshot.systems], ["gb"])
+        app.handle_action("accept")  # a new scan starts
+        self.assertEqual(len(workers), 2)
+        self.assertTrue(workers[1].started)
+
+    def test_force_sync_without_a_factory_does_nothing(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), self.canvas(state))
+        state.set_tab(SETTINGS_TAB)
+        app.handle_action("down")
+        app.handle_action("accept")
+        self.assertFalse(state.scanning)
+        self.assertIsNone(app.worker)
+
+    def test_theme_change_replays_the_animation_and_language_does_not(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), self.canvas(state))
+        state.set_tab(SETTINGS_TAB)
+        for _ in range(3):
+            app.handle_action("down")  # theme row
+        state.anim_started = None
+        app.handle_action("right")  # matrix
+        self.assertEqual(state.settings.theme, "matrix")
+        self.assertIsNotNone(state.anim_started)
+        app.handle_action("up")  # language row
+        state.anim_started = None
+        app.handle_action("right")  # es
+        self.assertEqual(state.settings.language, "es")
+        self.assertIsNone(state.anim_started)
+        app.handle_action("down")  # moving a row does not animate either
+        self.assertIsNone(state.anim_started)
 
 
 if __name__ == "__main__":

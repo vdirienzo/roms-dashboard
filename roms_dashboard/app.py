@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import threading
 import time
+from typing import Callable
 
 from . import scanner
 from .model import Snapshot, load_snapshot, save_snapshot
+from .settings import save_settings
 from .ui import views
-from .ui.state import DashboardState
+from .ui.state import SETTINGS_TAB, DashboardState
 
 DEFAULT_CACHE = "/userdata/system/tools/roms-dashboard/cache.json"
 
@@ -57,12 +59,16 @@ class DashboardApp:
         canvas,
         worker: ScanWorker | None = None,
         cache_path: str | None = None,
+        scan_factory: Callable[[], ScanWorker | None] | None = None,
+        settings_path: str | None = None,
     ):
         self.state = state
         self.backend = backend
         self.canvas = canvas
         self.worker = worker
         self.cache_path = cache_path
+        self.scan_factory = scan_factory
+        self.settings_path = settings_path
         self.running = True
         self.dirty = True
         self._worker_handled = False
@@ -81,6 +87,30 @@ class DashboardApp:
             save_snapshot(self.cache_path, snapshot)
         except OSError:
             pass
+
+    def _save_settings(self) -> None:
+        pending = self.state.settings_to_save()
+        if pending is None or not self.settings_path:
+            return
+        try:
+            save_settings(self.settings_path, pending)
+        except OSError as exc:
+            self.state.settings_error = str(exc)
+            self._log(f"settings save failed: {exc}")
+            return
+        self.state.mark_settings_saved(pending)
+        self._log(f"settings saved path={self.settings_path}")
+
+    def _start_scan(self) -> None:
+        if self.state.scanning or self.scan_factory is None:
+            return
+        worker = self.scan_factory()
+        if worker is None:
+            return
+        self.worker = worker
+        self._worker_handled = False
+        self.state.scanning = True
+        worker.start()
 
     def check_worker(self) -> None:
         worker = self.worker
@@ -107,15 +137,18 @@ class DashboardApp:
     def handle_action(self, action: str) -> None:
         if action == "quit":
             self._log(f"action=quit no_quit={self._no_quit}")
+            self._save_settings()
             if not self._no_quit:
                 self.running = False
             return
         before_selected = self.state.selected
+        before_tab = self.state.tab
         before = (
             self.state.tab,
             self.state.sort_key,
             self.state.ext_filter,
             self.state.scrape_filter,
+            self.state.settings.theme,
         )
         self.state.handle_action(action)
         after = (
@@ -123,6 +156,7 @@ class DashboardApp:
             self.state.sort_key,
             self.state.ext_filter,
             self.state.scrape_filter,
+            self.state.settings.theme,
         )
         if after != before:
             self.state.start_animation()
@@ -130,10 +164,18 @@ class DashboardApp:
             # Moving inside the current deck updates the detail panel in place;
             # it must not replay the bar-grow animation.
             self.state.anim_started = None
+        if before_tab == SETTINGS_TAB and self.state.tab != SETTINGS_TAB:
+            self._save_settings()
+        if self.state.pending_sync:
+            self.state.pending_sync = False
+            self._start_scan()
         self._log(
             f"action={action} tab={self.state.tab} selected={self.state.selected}"
             f" sort={self.state.sort_key} ext={self.state.ext_filter}"
             f" scrape={self.state.scrape_filter}"
+            f" lang={self.state.settings.language} theme={self.state.settings.theme}"
+            f" row={self.state.settings_row}"
+            f" sync_on_start={self.state.settings.sync_on_start}"
         )
         self.dirty = True
 
@@ -165,3 +207,4 @@ class DashboardApp:
                 if not self.running:
                     break
             self.check_worker()
+        self._save_settings()

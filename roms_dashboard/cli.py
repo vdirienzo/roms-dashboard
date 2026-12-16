@@ -10,10 +10,17 @@ from . import aggregate, scanner
 from .app import DashboardApp, ScanWorker, default_cache_path
 from .demo import build_demo_snapshot
 from .model import Snapshot, load_snapshot, save_snapshot
+from .settings import (
+    LANGUAGES,
+    THEME_NAMES,
+    Settings,
+    default_settings_path,
+    load_settings,
+)
 from .ui import views
 from .ui.canvas import Canvas
 from .ui.format import format_int, format_pct, format_size
-from .ui.state import DashboardState
+from .ui.state import TABS, DashboardState
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,17 +46,58 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", action="store_true", help="with --scan-only, print the snapshot as JSON")
     parser.add_argument(
+        "--settings",
+        metavar="FILE",
+        help="settings JSON path (default: settings.json next to the app)",
+    )
+    parser.add_argument(
+        "--no-settings",
+        action="store_true",
+        help="neither read nor write the settings",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=THEME_NAMES,
+        help="theme for this run only (never saved)",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=LANGUAGES,
+        help="language for this run only (never saved)",
+    )
+    parser.add_argument(
         "--preview",
         metavar="DIR",
-        help="render the 4 views as PPM files into DIR and exit (no SDL)",
+        help="render the 5 views as PPM files into DIR and exit (no SDL)",
     )
     return parser
 
 
-def _render_preview(snapshot: Snapshot, directory: str) -> None:
+def _load_settings(args) -> tuple[Settings, str | None, dict[str, str]]:
+    """Return (loaded settings, path to save to or None, one-run overrides)."""
+    if args.no_settings:
+        loaded = Settings()
+        path = None
+    else:
+        path = args.settings or default_settings_path()
+        loaded = load_settings(path)
+    overrides = {}
+    if args.lang:
+        overrides["language"] = args.lang
+    if args.theme:
+        overrides["theme"] = args.theme
+    return loaded, path, overrides
+
+
+def _render_preview(
+    snapshot: Snapshot,
+    directory: str,
+    settings: Settings,
+    overrides: dict[str, str],
+) -> None:
     os.makedirs(directory, exist_ok=True)
-    for tab in range(4):
-        state = DashboardState(snapshot)
+    for tab in range(len(TABS)):
+        state = DashboardState(snapshot, settings=settings, overrides=overrides)
         state.set_tab(tab)
         canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
         views.render_dashboard(canvas, state)
@@ -94,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         if args.preview:
-            _render_preview(snapshot, args.preview)
+            loaded, _path, overrides = _load_settings(args)
+            _render_preview(snapshot, args.preview, loaded, overrides)
             return 0
         if not args.demo and not args.no_cache:
             try:
@@ -107,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
             _print_summary(snapshot)
         return 0
 
+    loaded, settings_path, overrides = _load_settings(args)
+
     if args.demo:
         initial = build_demo_snapshot()
         worker = None
@@ -114,9 +165,15 @@ def main(argv: list[str] | None = None) -> int:
         initial = None if args.no_cache else load_snapshot(args.cache)
         if initial is None:
             initial = Snapshot(root=args.root, generated_at=0.0)
-        worker = ScanWorker(args.root, args.es_systems, args.userdata)
+        worker = (
+            ScanWorker(args.root, args.es_systems, args.userdata)
+            if loaded.sync_on_start
+            else None
+        )
 
-    state = DashboardState(initial)
+    state = DashboardState(
+        initial, settings=loaded, overrides=overrides, sync_enabled=not args.demo
+    )
     canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
     try:
         from .ui.sdl import SdlBackend
@@ -130,12 +187,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: could not open the SDL2 UI: {exc}", file=sys.stderr)
         return 1
 
+    def scan_factory() -> ScanWorker:
+        return ScanWorker(args.root, args.es_systems, args.userdata)
+
     app = DashboardApp(
         state,
         backend,
         canvas,
         worker=worker,
         cache_path=None if (args.no_cache or args.demo) else args.cache,
+        scan_factory=None if args.demo else scan_factory,
+        settings_path=settings_path,
     )
     try:
         app.run()
