@@ -9,27 +9,46 @@ from roms_dashboard.ui import input_map
 
 class InputMapTests(unittest.TestCase):
     def test_keyboard_actions(self):
-        self.assertEqual(input_map.key_to_action(input_map.SDLK_LEFT), "left")
-        self.assertEqual(input_map.key_to_action(input_map.SDLK_RIGHT), "right")
-        self.assertEqual(input_map.key_to_action(input_map.SDLK_UP), "up")
-        self.assertEqual(input_map.key_to_action(input_map.SDLK_DOWN), "down")
-        self.assertEqual(input_map.key_to_action(input_map.SDLK_ESCAPE), "quit")
+        # Literal SDL keycodes, not the module constants: SDLK_UP and
+        # SDLK_DOWN were wrong (End and PageDown) before the settings window.
+        self.assertEqual(input_map.key_to_action(1073741904), "left")
+        self.assertEqual(input_map.key_to_action(1073741903), "right")
+        self.assertEqual(input_map.key_to_action(1073741906), "up")
+        self.assertEqual(input_map.key_to_action(1073741905), "down")
+        self.assertEqual(input_map.key_to_action(1073741899), "prev_view")  # PageUp
+        self.assertEqual(input_map.key_to_action(1073741902), "next_view")  # PageDown
+        self.assertEqual(input_map.key_to_action(13), "accept")  # Return
+        self.assertEqual(input_map.key_to_action(32), "accept")  # Space
+        self.assertEqual(input_map.key_to_action(8), "back")  # Backspace
+        self.assertEqual(input_map.key_to_action(27), "quit")  # Escape
         self.assertEqual(input_map.key_to_action(ord("q")), "quit")
-        # The face-button actions are not defined yet: nothing is bound.
-        self.assertIsNone(input_map.key_to_action(input_map.SDLK_RETURN))
-        self.assertIsNone(input_map.key_to_action(input_map.SDLK_SPACE))
-        self.assertIsNone(input_map.key_to_action(ord("x")))
-        self.assertIsNone(input_map.key_to_action(ord("y")))
-        self.assertIsNone(input_map.key_to_action(ord("z")))
+        for sym in (ord("x"), ord("y"), ord("z"), 1073741901):  # X, Y, Z, End
+            self.assertIsNone(input_map.key_to_action(sym), sym)
+
+    def test_keyboard_constants(self):
+        self.assertEqual(input_map.SDLK_BACKSPACE, 8)
+        self.assertEqual(input_map.SDLK_RETURN, 13)
+        self.assertEqual(input_map.SDLK_ESCAPE, 27)
+        self.assertEqual(input_map.SDLK_SPACE, 32)
+        self.assertEqual(input_map.SDLK_PAGEUP, 1073741899)
+        self.assertEqual(input_map.SDLK_PAGEDOWN, 1073741902)
+        self.assertEqual(input_map.SDLK_LEFT, 1073741904)
+        self.assertEqual(input_map.SDLK_RIGHT, 1073741903)
+        self.assertEqual(input_map.SDLK_UP, 1073741906)
+        self.assertEqual(input_map.SDLK_DOWN, 1073741905)
 
     def test_controller_buttons(self):
-        # Face buttons (A/B/X/Y = 0..3) are intentionally unbound.
-        for button in (0, 1, 2, 3):
-            self.assertIsNone(input_map.controller_button_to_action(button))
+        # KNULLI names the face buttons by direction: the printed A is the
+        # EAST button, which SDL reports as B (button 1); printed B is SOUTH =
+        # SDL A (button 0). X (2) and Y (3) stay unbound.
+        self.assertEqual(input_map.controller_button_to_action(0), "back")
+        self.assertEqual(input_map.controller_button_to_action(1), "accept")
+        self.assertIsNone(input_map.controller_button_to_action(2))
+        self.assertIsNone(input_map.controller_button_to_action(3))
         self.assertEqual(input_map.controller_button_to_action(4), "quit")  # Select
         self.assertEqual(input_map.controller_button_to_action(6), "quit")  # Start
-        self.assertEqual(input_map.controller_button_to_action(9), "left")  # L1
-        self.assertEqual(input_map.controller_button_to_action(10), "right")  # R1
+        self.assertEqual(input_map.controller_button_to_action(9), "prev_view")  # L1
+        self.assertEqual(input_map.controller_button_to_action(10), "next_view")  # R1
         self.assertEqual(input_map.controller_button_to_action(11), "up")
         self.assertEqual(input_map.controller_button_to_action(12), "down")
         self.assertEqual(input_map.controller_button_to_action(13), "left")
@@ -46,28 +65,43 @@ class InputMapTests(unittest.TestCase):
         self.assertIsNone(input_map.controller_axis_to_action(4, 20000))  # trigger
 
     def test_raw_joystick_fallback_buttons(self):
-        # Generic raw joystick following the SDL controller button order.
-        for button in (0, 1, 2, 3):
-            self.assertIsNone(input_map.joystick_button_to_action(button))
+        # Generic raw joystick following the SDL controller button order:
+        # SDL A (0) is the printed B, SDL B (1) is the printed A.
+        self.assertEqual(input_map.joystick_button_to_action(0), "back")
+        self.assertEqual(input_map.joystick_button_to_action(1), "accept")
+        self.assertIsNone(input_map.joystick_button_to_action(2))
+        self.assertIsNone(input_map.joystick_button_to_action(3))
         self.assertEqual(input_map.joystick_button_to_action(4), "quit")  # Select
         self.assertEqual(input_map.joystick_button_to_action(6), "quit")  # Start
         self.assertIsNone(input_map.joystick_button_to_action(7))
-        self.assertEqual(input_map.joystick_button_to_action(9), "left")  # L1
-        self.assertEqual(input_map.joystick_button_to_action(10), "right")  # R1
+        self.assertEqual(input_map.joystick_button_to_action(9), "prev_view")  # L1
+        self.assertEqual(input_map.joystick_button_to_action(10), "next_view")  # R1
         self.assertEqual(input_map.joystick_button_to_action(11), "up")
         self.assertEqual(input_map.joystick_button_to_action(12), "down")
         self.assertEqual(input_map.joystick_button_to_action(13), "left")
         self.assertEqual(input_map.joystick_button_to_action(14), "right")
         self.assertIsNone(input_map.joystick_button_to_action(99))
-        self.assertEqual(input_map.joystick_profile_for_name("Anbernic RG40XX-H Controller"), "anbernic")
-        self.assertEqual(input_map.joystick_profile_for_name("Xbox Wireless Controller"), "generic")
+        self.assertEqual(
+            input_map.joystick_profile_for_name("Anbernic RG40XX-H Controller"),
+            "anbernic",
+        )
+        self.assertEqual(
+            input_map.joystick_profile_for_name("Xbox Wireless Controller"), "generic"
+        )
 
     def test_anbernic_raw_buttons(self):
         # Raw ids from es_input.cfg ("Anbernic RG40XX-H Controller") and measured
         # on the console: printed A = 3, B = 4, X = 6, Y = 5, L1 = 7, R1 = 8,
         # Select = 9, Start = 10, Function = 11, L3 = 12, L2 = 13, R2 = 14,
-        # R3 = 15. The face buttons (3, 4, 5, 6) are intentionally unbound.
-        expected = {7: "left", 8: "right", 9: "quit", 10: "quit"}
+        # R3 = 15. X and Y (6, 5) stay unbound.
+        expected = {
+            3: "accept",
+            4: "back",
+            7: "prev_view",
+            8: "next_view",
+            9: "quit",
+            10: "quit",
+        }
         for button in range(17):
             self.assertEqual(
                 input_map.joystick_button_to_action(button, "anbernic"),
@@ -87,7 +121,20 @@ class InputMapTests(unittest.TestCase):
             for value in (-20000, 20000)
         }
         actions.discard(None)
-        self.assertEqual(actions, {"left", "right", "up", "down", "quit"})
+        self.assertEqual(
+            actions,
+            {
+                "left",
+                "right",
+                "up",
+                "down",
+                "quit",
+                "prev_view",
+                "next_view",
+                "accept",
+                "back",
+            },
+        )
 
     def test_hat_and_axis_actions(self):
         self.assertEqual(input_map.hat_to_action(1), "up")
@@ -122,6 +169,35 @@ class SdlEventConstantsTests(unittest.TestCase):
         self.assertEqual(sdl.SDL_CONTROLLERBUTTONDOWN, 0x651)
         self.assertEqual(sdl.SDL_CONTROLLERBUTTONUP, 0x652)
         self.assertEqual(sdl.SDL_CONTROLLERDEVICEADDED, 0x653)
+
+
+@unittest.skipUnless(
+    ctypes.util.find_library("SDL2") or ctypes.util.find_library("SDL2-2.0"),
+    "libSDL2 not available",
+)
+class SdlKeyNameTests(unittest.TestCase):
+    def test_constants_match_libsdl2_key_names(self):
+        import ctypes
+
+        name = ctypes.util.find_library("SDL2") or ctypes.util.find_library("SDL2-2.0")
+        lib = ctypes.CDLL(name)
+        lib.SDL_GetKeyName.argtypes = [ctypes.c_int]
+        lib.SDL_GetKeyName.restype = ctypes.c_char_p
+        expected = {
+            input_map.SDLK_BACKSPACE: "Backspace",
+            input_map.SDLK_RETURN: "Return",
+            input_map.SDLK_ESCAPE: "Escape",
+            input_map.SDLK_SPACE: "Space",
+            input_map.SDLK_PAGEUP: "PageUp",
+            input_map.SDLK_PAGEDOWN: "PageDown",
+            input_map.SDLK_LEFT: "Left",
+            input_map.SDLK_RIGHT: "Right",
+            input_map.SDLK_UP: "Up",
+            input_map.SDLK_DOWN: "Down",
+        }
+        for sym, key_name in expected.items():
+            actual = (lib.SDL_GetKeyName(sym) or b"").decode()
+            self.assertEqual(actual, key_name, sym)
 
 
 @unittest.skipUnless(
@@ -197,10 +273,26 @@ try:
     b.joystick_profile = "anbernic"
     key(input_map.SDLK_RIGHT)
     assert b.poll_events(0) == ["right"]
-    push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 3})  # printed A: unbound
-    assert b.poll_events(0) == []
+    key(1073741906)  # Up arrow
+    assert b.poll_events(0) == ["up"]
+    key(1073741905)  # Down arrow
+    assert b.poll_events(0) == ["down"]
+    key(input_map.SDLK_PAGEUP)
+    assert b.poll_events(0) == ["prev_view"]
+    key(input_map.SDLK_PAGEDOWN)
+    assert b.poll_events(0) == ["next_view"]
+    key(input_map.SDLK_RETURN)
+    assert b.poll_events(0) == ["accept"]
+    key(input_map.SDLK_BACKSPACE)
+    assert b.poll_events(0) == ["back"]
+    push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 3})  # printed A
+    assert b.poll_events(0) == ["accept"]
+    push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 4})  # printed B
+    assert b.poll_events(0) == ["back"]
     push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 7})  # L1
-    assert b.poll_events(0) == ["left"]
+    assert b.poll_events(0) == ["prev_view"]
+    push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 8})  # R1
+    assert b.poll_events(0) == ["next_view"]
     push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 9})  # same press, other stream
     assert b.poll_events(0) == [], "controller events must be ignored on the raw path"
 
@@ -229,12 +321,16 @@ try:
     b.input_source = "controller"
     push(SDL_JOYBUTTONDOWN, **{"jbutton.button": 7})  # raw twin of the same press
     assert b.poll_events(0) == [], "raw events must be ignored on the controller path"
-    push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 1})  # printed A: unbound
-    assert b.poll_events(0) == []
+    push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 1})  # printed A
+    assert b.poll_events(0) == ["accept"]
+    push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 0})  # printed B
+    assert b.poll_events(0) == ["back"]
     push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 12})  # D-pad down
     assert b.poll_events(0) == ["down"]
     push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 9})  # L1
-    assert b.poll_events(0) == ["left"]
+    assert b.poll_events(0) == ["prev_view"]
+    push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 10})  # R1
+    assert b.poll_events(0) == ["next_view"]
     push(SDL_CONTROLLERBUTTONDOWN, **{"cbutton.button": 6})  # Start
     assert b.poll_events(0) == ["quit"]
     push(SDL_CONTROLLERAXISMOTION, **{"caxis.axis": 1, "caxis.value": -20000})
