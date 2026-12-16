@@ -66,6 +66,7 @@ Implementers never ran git; the orchestrator ran the full suite and committed at
 The notes marked *Execution note* inside the tasks record where the implementation deviates from the text of this plan, and why.
 The plan text itself is left as written: its steps, code blocks and tests are not rewritten.
 The notes for Tasks 12–15 are added at the end of the execution.
+A final fix round, after the whole-branch review, added the notes on Tasks 9, 10 and 12 that record the caption geometry, the two shortened labels and the two layout budgets.
 
 ### Waves
 
@@ -2728,6 +2729,8 @@ Report the two files created and the test results. Do not run git.
 ### Task 9: Italian catalog
 
 > **Execution note (2026-12-16).** The `tests/test_locale_it.py` block of Step 1 was trimmed like the Spanish one: see the note on Task 7.
+>
+> **Execution note (2026-12-16).** The catalog block of Step 1 shows `"overview.image": "immagine"`; the shipped catalog has `"imm."`. The whole-branch review measured `immagine` at 56 px against the hole of the coverage donut (radius 27), where the caption crossed the ring; the abbreviation keeps it inside, and `overview.with_image` still says `Con immagine`.
 
 **Files:**
 - Create: `roms_dashboard/ui/locales/it.py`
@@ -2893,6 +2896,8 @@ Report the two files created and the test results. Do not run git.
 ### Task 10: German catalog
 
 > **Execution note (2026-12-16).** The `tests/test_locale_de.py` block of Step 1 was trimmed like the Spanish one: see the note on Task 7.
+>
+> **Execution note (2026-12-16).** The catalog block of Step 1 shows `"overview.gamelist_detail": "Gamelist: {entries} · Nicht gelistet: {unlisted}"`; the shipped catalog has `Ungelistet:`. With five digits of entries and four of unlisted the planned line is 280 px against the 276 px the overview panel leaves, and `fit_text` cut the unlisted count to `1.2…`; the shorter label is 252 px.
 
 **Files:**
 - Create: `roms_dashboard/ui/locales/de.py`
@@ -3620,6 +3625,8 @@ Report the files changed, the counts printed by the script, the result of the gr
 ### Task 12: i18n pass in views
 
 > **Execution note (2026-12-16).** The `ALLOWED_LITERALS` whitelist of `tests/test_views.py` is longer than the one in Step 1: the code that this task's own Steps 3 and 4 require compares and caches nine non-drawn literals (`" "`, `"   "`, `"%H:%M"`, `"games"`, `"anim_started"`, `"key"`, `"buffer"`, `"bars"`, `"donuts"`), which were added in one commented block.
+>
+> **Execution note (2026-12-16).** Step 4 draws the coverage caption at `cy + 10`; the shipped `views.py` draws it at `cy + DONUT_CAPTION_OFFSET_Y` (`4`), next to the module constants `DONUT_HOLE_RADIUS = 27` and `DONUT_PCT_OFFSET_Y = -12`. At `cy + 10` the lowest row of the caption was 22.5 px below the centre, where the hole is 29.8 px wide, so `imagen` and `immagine` crossed the ring; at `cy + 4` the chord is 42.7 px and every caption keeps at least 1.9 px from it. Two layout budgets were added to `tests/test_i18n.py`, `test_donut_caption_stays_inside_the_hole` and `test_gamelist_detail_line_fits_the_panel`: the suite was green while both overflows shipped.
 > The structural test `test_views_have_no_rgb_literals` is not in the plan: it was added on the orchestrator's note to pin the "no RGB literal in views.py" invariant, and skips 3-integer tuples used as comparison operands.
 > Two lines of the plan's `_render_summary` exceed 88 columns and were wrapped. The plan says "add four tests" but its block contains five; all five were added.
 

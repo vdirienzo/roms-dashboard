@@ -8,6 +8,12 @@ Implementation note (2026-12-16): the fifth tab shows its title as text
 not the gear icon this document describes. The human asked for the change
 after the first implementation.
 
+Second implementation note (2026-12-16): the coverage caption of the overview
+donut is drawn at `cy + 4`, not at `cy + 10`, so that the Spanish and Italian
+captions stay inside the hole; the Italian caption is `imm.` and the German
+gamelist line says `Ungelistet:`. Two layout budgets in `tests/test_i18n.py`
+now measure both.
+
 ## 1. Goal
 
 Add a settings window to the dashboard, reached as a fifth tab with a gear
