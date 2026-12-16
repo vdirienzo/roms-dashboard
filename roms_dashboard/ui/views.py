@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from .. import aggregate
+from .. import aggregate, power
 from ..model import SystemStats
 from . import state as state_mod
 from .canvas import Canvas, Color
@@ -30,6 +30,16 @@ HEIGHT = 480
 MARGIN = 14
 TOP = 84
 BOTTOM = 442
+
+# Header chips: the padding of a chip, the gap between two chips and the room
+# kept between the console chip and the chip to its right.
+CHIP_PAD = 5
+CHIP_GAP = 6
+CHIP_CLEARANCE = 8
+# Battery icon of the header chip: its width (a 14 px outline plus the 2 px
+# nub on its right side) and the gap between the icon and the percentage.
+BATTERY_ICON_W = 16
+BATTERY_ICON_GAP = 4
 
 # Coverage donut of the overview: the inner ring leaves a hole of radius
 # DONUT_HOLE_RADIUS around the center, the percentage is drawn above the
@@ -158,6 +168,28 @@ def _panel(
         canvas.fill_rect(x + 4, y, min(48, max(12, w // 4)), 2, accent)
 
 
+def _chip_width(
+    canvas: Canvas, text: str, font: str = "small", pad: int = CHIP_PAD
+) -> int:
+    return canvas.text_width(text, font) + 2 * pad
+
+
+def _chip_box(
+    canvas: Canvas,
+    t: Theme,
+    x: int,
+    y: int,
+    width: int,
+    color: Color | None = None,
+    fill: Color | None = None,
+) -> None:
+    color = t.cyan if color is None else color
+    fill = t.panel_deep if fill is None else fill
+    height = 17
+    _chamfer_fill(canvas, x, y, width, height, 3, mix(t.bg, color, 0.55))
+    _chamfer_fill(canvas, x + 1, y + 1, width - 2, height - 2, 2, fill)
+
+
 def _chip(
     canvas: Canvas,
     t: Theme,
@@ -167,15 +199,66 @@ def _chip(
     color: Color | None = None,
     font: str = "small",
     fill: Color | None = None,
-    pad: int = 5,
+    pad: int = CHIP_PAD,
 ) -> int:
     color = t.cyan if color is None else color
-    fill = t.panel_deep if fill is None else fill
-    width = canvas.text_width(text, font) + 2 * pad
-    height = 17
-    _chamfer_fill(canvas, x, y, width, height, 3, mix(t.bg, color, 0.55))
-    _chamfer_fill(canvas, x + 1, y + 1, width - 2, height - 2, 2, fill)
+    width = _chip_width(canvas, text, font, pad)
+    _chip_box(canvas, t, x, y, width, color, fill)
     canvas.draw_text(x + pad, y + 1, text, color, font)
+    return width
+
+
+def _battery_color(t: Theme, battery: power.Battery) -> Color:
+    if battery.charging:
+        return t.lime
+    if battery.capacity <= 15:
+        return t.red
+    if battery.capacity <= 30:
+        return t.amber
+    return t.text
+
+
+def _battery_icon(
+    canvas: Canvas, x: int, y: int, capacity: int, color: Color
+) -> None:
+    """A battery icon: a 14x8 outline, a 2x4 nub on its right and a fill.
+
+    The fill is as wide as the capacity, and at least one pixel when the
+    capacity is above 0.
+    """
+    canvas.rect(x, y, 14, 8, color)
+    canvas.fill_rect(x + 14, y + 2, 2, 4, color)
+    width = int(round(12 * max(0, min(100, capacity)) / 100))
+    if capacity > 0:
+        width = max(1, width)
+    canvas.fill_rect(x + 1, y + 1, width, 6, color)
+
+
+def _battery_chip_width(canvas: Canvas, battery: power.Battery) -> int:
+    return (
+        _chip_width(canvas, f"{battery.capacity}%")
+        + BATTERY_ICON_W
+        + BATTERY_ICON_GAP
+    )
+
+
+def _battery_chip(
+    canvas: Canvas, t: Theme, x: int, y: int, battery: power.Battery
+) -> int:
+    """The battery chip of the header: the icon and the percentage.
+
+    It has the shape of _chip, with the icon on the left of the text.
+    """
+    color = _battery_color(t, battery)
+    text = f"{battery.capacity}%"
+    width = _battery_chip_width(canvas, battery)
+    _chip_box(canvas, t, x, y, width, color)
+    # The "small" glyphs start 3 px under their draw row and are 8 px high,
+    # so the icon shares their rows when it starts 4 px under the chip row.
+    _battery_icon(canvas, x + CHIP_PAD, y + 4, battery.capacity, color)
+    canvas.draw_text(
+        x + CHIP_PAD + BATTERY_ICON_W + BATTERY_ICON_GAP, y + 1, text, color, "small"
+    )
     return width
 
 
@@ -412,7 +495,14 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     y = 7
     for text, color in (("ROM", t.text), ("//", t.cyan), ("DECK", t.text)):
         x += canvas.draw_text(x, y, text, color, "title")
-    _chip(canvas, t, x + 8, 12, "RG40XX-H", t.muted, "small", t.panel_deep, 4)
+    console_x = x + 8
+    console_w = _chip(
+        canvas, t, console_x, 12, "RG40XX-H", t.muted, "small", t.panel_deep, 4
+    )
+    # A chip is drawn only when it starts at least CHIP_CLEARANCE px right of
+    # the console chip, so nothing can overlap the title whatever the status
+    # text is.
+    limit = console_x + console_w + CHIP_CLEARANCE
 
     if state.scanning:
         phase = int(now * 4) % 2
@@ -450,6 +540,17 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     _chamfer_fill(canvas, sx + 1, sy + 1, sw - 2, 20, 4, t.panel_deep)
     canvas.fill_rect(sx + 8, sy + 8, 5, 5, accent)
     canvas.draw_text(sx + 16, sy + 4, status, accent, "bold")
+    # The clock chip and the battery chip, from right to left.
+    right = sx - CHIP_GAP
+    if state.clock:
+        clock_x = right - _chip_width(canvas, state.clock)
+        if clock_x >= limit:
+            _chip(canvas, t, clock_x, 12, state.clock, t.muted)
+            right = clock_x - CHIP_GAP
+    if state.battery is not None:
+        battery_x = right - _battery_chip_width(canvas, state.battery)
+        if battery_x >= limit:
+            _battery_chip(canvas, t, battery_x, 12, state.battery)
     canvas.hline(0, 41, WIDTH, t.border)
     canvas.fill_rect(0, 41, 104, 1, t.cyan)
 
@@ -1537,6 +1638,9 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.report_status,
         state.report_path,
         state.sync_enabled,
+        state.battery,
+        state.clock,
+        state.settings.idle_timeout,
     )
 
 

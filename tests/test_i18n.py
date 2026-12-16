@@ -44,7 +44,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_english_catalog_is_complete(self):
         english = STRINGS["en"]
-        self.assertEqual(len(english), 123)
+        self.assertEqual(len(english), 126)
         for key, text in english.items():
             self.assertTrue(text.strip(), key)
 
@@ -318,6 +318,22 @@ class LayoutBudgetTests(unittest.TestCase):
                     self.canvas.text_width(tr(lang, key), "small") + 12,
                     160,
                     f"{lang}:{key}",
+                )
+
+    def test_idle_exit_label_and_values_fit(self):
+        """The idle exit label and its values are drawn in the normal font."""
+        for lang in LANGUAGES:
+            self.assertLessEqual(
+                self.canvas.text_width(tr(lang, "settings.idle_timeout"), "normal"),
+                240,
+                f"{lang}:settings.idle_timeout",
+            )
+            for text in (
+                tr(lang, "settings.idle_never"),
+                tr(lang, "settings.idle_minutes", minutes="30"),
+            ):
+                self.assertLessEqual(
+                    self.canvas.text_width(text, "normal"), 160, f"{lang}: {text!r}"
                 )
 
     def test_profile_cards_fit_their_card(self):

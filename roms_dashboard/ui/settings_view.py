@@ -36,6 +36,15 @@ def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
         return "choice", LANGUAGE_NAMES[state.settings.language], "text"
     if row == "export_report":
         return "action", state.tr("settings.export_now"), "cyan"
+    if row == "idle_timeout":
+        seconds = state.settings.idle_timeout
+        if seconds == 0:
+            return "choice", state.tr("settings.idle_never"), "text"
+        return (
+            "choice",
+            state.tr("settings.idle_minutes", minutes=str(seconds // 60)),
+            "text",
+        )
     return "choice", THEME_LABELS[state.settings.theme], "text"
 
 

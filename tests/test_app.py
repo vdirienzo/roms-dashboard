@@ -8,6 +8,7 @@ from unittest import mock
 
 from roms_dashboard.app import DashboardApp, ScanWorker, default_cache_path
 from roms_dashboard.model import Snapshot, SystemStats, load_snapshot
+from roms_dashboard.power import Battery
 from roms_dashboard.settings import Settings, load_settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import (
@@ -56,6 +57,72 @@ class ProgressWorker(FakeWorker):
         self.progress_total = progress_total
 
 
+class FakeClock:
+    """A monotonic clock the tests move by hand, so no test ever sleeps."""
+
+    def __init__(self, start=1000.0):
+        self.start = start
+        self.value = start
+        self.elapsed = 0.0
+
+    def __call__(self):
+        return self.value
+
+    def advance(self, seconds):
+        self.value += seconds
+        self.elapsed += seconds
+
+
+class FakeTime:
+    """Stands in for the time module of roms_dashboard.app.
+
+    The clock text follows the fake monotonic clock: one minute of fake time
+    is one minute on the header.
+    """
+
+    def __init__(self, clock, hour=10, minute=0):
+        self.monotonic = clock
+        self._base = hour * 60 + minute
+
+    def strftime(self, fmt):
+        minutes = self._base + int(self.monotonic.elapsed // 60)
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+class TickingBackend:
+    """Polls without input and moves a fake clock forward every time.
+
+    Each poll advances the clock by `step` seconds and returns the next
+    scripted list of actions. An exhausted script keeps returning no input
+    until `max_polls`, where it returns a quit action so a test can never
+    hang on an app that should have stopped by itself.
+    """
+
+    def __init__(self, clock, step=1.0, script=(), max_polls=20):
+        self.clock = clock
+        self.step = step
+        self.script = list(script)
+        self.max_polls = max_polls
+        self.polls = 0
+        self.presents = 0
+        self.logs = []
+
+    def present(self, canvas):
+        self.presents += 1
+
+    def poll_events(self, timeout_ms=0):
+        self.polls += 1
+        self.clock.advance(self.step)
+        if self.script:
+            return self.script.pop(0)
+        if self.polls >= self.max_polls:
+            return ["quit"]
+        return []
+
+    def log(self, message):
+        self.logs.append(message)
+
+
 class ScanWorkerTests(unittest.TestCase):
     def test_worker_scans_in_background_and_reports_error(self):
         with tempfile.TemporaryDirectory() as td:
@@ -89,7 +156,7 @@ class ScanWorkerTests(unittest.TestCase):
 
 
 class DashboardAppTests(unittest.TestCase):
-    def make_state(self):
+    def make_state(self, **kwargs):
         return DashboardState(
             Snapshot(
                 systems=[
@@ -110,7 +177,8 @@ class DashboardAppTests(unittest.TestCase):
                         ext_sizes={"gb": 200},
                     ),
                 ]
-            )
+            ),
+            **kwargs,
         )
 
     def test_handle_action_and_run_loop(self):
@@ -358,6 +426,159 @@ class DashboardAppTests(unittest.TestCase):
                 default_cache_path(), "/userdata/system/tools/roms-dashboard/cache.json"
             )
 
+    def test_run_exits_after_the_idle_timeout_and_saves_the_settings(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            clock = FakeClock()
+            state = self.make_state(settings=Settings(idle_timeout=60))
+            backend = TickingBackend(clock, step=61.0)
+            with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+                app = DashboardApp(
+                    state, backend, Canvas(640, 480, state.theme.bg), settings_path=path
+                )
+                state.set_tab(SETTINGS_TAB)
+                app.handle_action("accept")  # sync_on_start OFF, not saved yet
+                self.assertTrue(state.settings_dirty)
+                app.run()
+            self.assertFalse(app.running)
+            self.assertEqual(backend.polls, 2)  # nothing at 0 s, exit at 61 s
+            self.assertIn("idle exit after 61s", backend.logs)
+            self.assertFalse(
+                any(log.startswith("action=quit") for log in backend.logs)
+            )
+            self.assertEqual(
+                load_settings(path), Settings(idle_timeout=60, sync_on_start=False)
+            )
+
+    def test_idle_exit_does_not_fire_while_scanning(self):
+        clock = FakeClock()
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+            state = self.make_state(settings=Settings(idle_timeout=60))
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            clock.advance(600)  # far past the timeout
+            state.scanning = True
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+            state.scanning = False  # the scan ended: the timer did not restart
+            app._check_idle_exit(clock.value)
+            self.assertFalse(app.running)
+
+    def test_idle_exit_does_not_fire_with_a_zero_timeout(self):
+        clock = FakeClock()
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+            state = self.make_state(settings=Settings(idle_timeout=0))
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            clock.advance(100000)
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+
+    def test_idle_exit_does_not_fire_when_disabled(self):
+        clock = FakeClock()
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+            state = self.make_state(settings=Settings(idle_timeout=60))
+            app = DashboardApp(
+                state, FakeBackend([]), Canvas(640, 480, state.theme.bg), idle_exit=False
+            )
+            clock.advance(600)
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+
+    def test_idle_exit_does_not_fire_with_no_quit(self):
+        clock = FakeClock()
+        with mock.patch.dict(os.environ, {"ROM_DASHBOARD_NO_QUIT": "1"}), mock.patch(
+            "roms_dashboard.app.time", FakeTime(clock)
+        ):
+            state = self.make_state(settings=Settings(idle_timeout=60))
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            clock.advance(600)
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+
+    def test_an_action_resets_the_idle_timer(self):
+        clock = FakeClock()
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+            state = self.make_state(settings=Settings(idle_timeout=60))
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            clock.advance(59)
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+            app.handle_action("down")  # input at 59 s restarts the countdown
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+            clock.advance(59)
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)
+            clock.advance(1)
+            app._check_idle_exit(clock.value)
+            self.assertFalse(app.running)
+
+    def test_run_samples_the_battery_once_within_the_interval(self):
+        clock = FakeClock()
+        state = self.make_state(settings=Settings(idle_timeout=0))
+        backend = TickingBackend(clock, step=9.0, script=[[], [], [], ["quit"]])
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
+            "roms_dashboard.app.power.read_battery", return_value=Battery(42, True)
+        ) as read:
+            app = DashboardApp(state, backend, Canvas(640, 480, state.theme.bg))
+            app.run()
+        self.assertEqual(backend.polls, 4)  # 27 s of fake time
+        self.assertEqual(read.call_count, 1)  # the first iteration only
+        self.assertEqual(state.battery, Battery(42, True))
+
+    def test_run_samples_the_battery_again_after_the_interval(self):
+        clock = FakeClock()
+        state = self.make_state(settings=Settings(idle_timeout=0))
+        backend = TickingBackend(clock, step=30.0, script=[[], ["quit"]])
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
+            "roms_dashboard.app.power.read_battery", return_value=Battery(7, False)
+        ) as read:
+            app = DashboardApp(state, backend, Canvas(640, 480, state.theme.bg))
+            app.run()
+        self.assertEqual(read.call_count, 2)  # first iteration, then 30 s later
+        self.assertEqual(state.battery, Battery(7, False))
+
+    def test_run_refreshes_the_clock_when_the_minute_changes(self):
+        clock = FakeClock()
+        state = self.make_state(settings=Settings(idle_timeout=0))
+        backend = TickingBackend(clock, step=60.0, script=[[], [], ["quit"]])
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
+            "roms_dashboard.app.power.read_battery", return_value=None
+        ):
+            app = DashboardApp(state, backend, Canvas(640, 480, state.theme.bg))
+            app.run()
+        self.assertEqual(state.clock, "10:02")  # 10:00, 10:01, 10:02
+        self.assertIsNone(state.battery)
+
+    def test_sample_status_marks_the_frame_dirty_only_on_a_change(self):
+        clock = FakeClock()
+        state = self.make_state(settings=Settings(idle_timeout=0))
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
+            "roms_dashboard.app.power.read_battery", return_value=Battery(42, True)
+        ) as read:
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            app.dirty = False
+            app.sample_status(clock.value)
+            self.assertEqual(state.clock, "10:00")
+            self.assertEqual(state.battery, Battery(42, True))
+            self.assertTrue(app.dirty)  # both chips appear
+            app.dirty = False
+            app.sample_status(clock.value)
+            self.assertFalse(app.dirty)  # same minute, same battery
+            clock.advance(60)
+            app.sample_status(clock.value)
+            self.assertEqual(state.clock, "10:01")
+            self.assertTrue(app.dirty)  # the minute changed
+            self.assertEqual(read.call_count, 2)  # 60 s later: read again
+            app.dirty = False
+            clock.advance(30)
+            with mock.patch(
+                "roms_dashboard.app.power.read_battery", return_value=Battery(43, False)
+            ):
+                app.sample_status(clock.value)
+            self.assertEqual(state.battery, Battery(43, False))
+            self.assertEqual(state.clock, "10:01")
+            self.assertTrue(app.dirty)  # only the battery changed
+
 
 class SettingsAppTests(unittest.TestCase):
     def make_state(self, **kwargs):
@@ -441,7 +662,7 @@ class SettingsAppTests(unittest.TestCase):
                 state, FakeBackend([]), self.canvas(state), settings_path=path
             )
             state.set_tab(SETTINGS_TAB)
-            for _ in range(len(SETTINGS_ROWS) - 1):
+            for _ in range(SETTINGS_ROWS.index("export_report")):
                 app.handle_action("down")  # export_report row
             self.assertFalse(state.pending_report)
             app.handle_action("accept")
@@ -458,7 +679,7 @@ class SettingsAppTests(unittest.TestCase):
             state = self.make_state()
             app = DashboardApp(state, FakeBackend([]), self.canvas(state))
             state.set_tab(SETTINGS_TAB)
-            for _ in range(len(SETTINGS_ROWS) - 1):
+            for _ in range(SETTINGS_ROWS.index("export_report")):
                 app.handle_action("down")
             with mock.patch(
                 "roms_dashboard.app.report.default_report_path", return_value=target
@@ -476,7 +697,7 @@ class SettingsAppTests(unittest.TestCase):
                 state, FakeBackend([]), self.canvas(state), settings_path=path
             )
             state.set_tab(SETTINGS_TAB)
-            for _ in range(len(SETTINGS_ROWS) - 1):
+            for _ in range(SETTINGS_ROWS.index("export_report")):
                 app.handle_action("down")
             with mock.patch(
                 "roms_dashboard.app.report.write_report",
@@ -497,7 +718,7 @@ class SettingsAppTests(unittest.TestCase):
                 state, FakeBackend([]), self.canvas(state), settings_path=path
             )
             state.set_tab(SETTINGS_TAB)
-            for _ in range(len(SETTINGS_ROWS) - 1):
+            for _ in range(SETTINGS_ROWS.index("export_report")):
                 app.handle_action("down")
             with mock.patch(
                 "roms_dashboard.app.report.write_report",

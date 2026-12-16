@@ -121,6 +121,9 @@ STRINGS = {
     "settings.export_now": "EXPORTAR",
     "settings.export_done": "Informe guardado: {file}",
     "settings.export_error": "No se pudo escribir el informe",
+    "settings.idle_timeout": "Salida por inactividad",
+    "settings.idle_never": "Nunca",
+    "settings.idle_minutes": "{minutes} min",
     # Text report and Profile view
     "report.title": "Informe de ROMs Dashboard",
     "report.generated": "Generado: {stamp}",

@@ -1,4 +1,4 @@
-"""User settings (language, theme, sync on start) and their persistence."""
+"""User settings (language, theme, sync on start, idle exit) and their persistence."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .atomic import atomic_write_text
 
-SETTINGS_VERSION = 1
+SETTINGS_VERSION = 2
 
 LANGUAGES = ("en", "es", "fr", "it", "de")
 DEFAULT_LANGUAGE = "en"
@@ -16,12 +16,16 @@ DEFAULT_LANGUAGE = "en"
 THEME_NAMES = ("cyberpunk", "matrix", "amber_crt", "synthwave", "game_boy")
 DEFAULT_THEME = "cyberpunk"
 
+# Seconds without input before the app exits; 0 never exits.
+IDLE_TIMEOUTS = (0, 60, 300, 600, 1800)
+
 
 @dataclass
 class Settings:
     language: str = DEFAULT_LANGUAGE
     theme: str = DEFAULT_THEME
     sync_on_start: bool = True
+    idle_timeout: int = 300
 
 
 def default_settings_path() -> str:
@@ -52,6 +56,13 @@ def load_settings(path: str | os.PathLike) -> Settings:
     sync_on_start = data.get("sync_on_start")
     if isinstance(sync_on_start, bool):
         settings.sync_on_start = sync_on_start
+    idle_timeout = data.get("idle_timeout")
+    if (
+        isinstance(idle_timeout, int)
+        and not isinstance(idle_timeout, bool)
+        and idle_timeout in IDLE_TIMEOUTS
+    ):
+        settings.idle_timeout = idle_timeout
     return settings
 
 
@@ -62,6 +73,7 @@ def save_settings(path: str | os.PathLike, settings: Settings) -> None:
         "language": settings.language,
         "theme": settings.theme,
         "sync_on_start": settings.sync_on_start,
+        "idle_timeout": settings.idle_timeout,
     }
     text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     atomic_write_text(path, text, ".settings-")

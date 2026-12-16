@@ -3,7 +3,7 @@ from unittest import mock
 
 from roms_dashboard import aggregate
 from roms_dashboard.model import Snapshot, SystemStats
-from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
+from roms_dashboard.settings import IDLE_TIMEOUTS, LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui.state import (
     LIST_TABS,
     PAGE_STEPS,
@@ -87,6 +87,8 @@ class SettingsStateTests(unittest.TestCase):
         self.assertFalse(state.settings_dirty)
         self.assertEqual(state.settings_error, "")
         self.assertTrue(state.sync_enabled)
+        self.assertIsNone(state.battery)
+        self.assertEqual(state.clock, "")
 
     def test_settings_and_overrides(self):
         loaded = Settings(language="fr", theme="matrix", sync_on_start=False)
@@ -147,9 +149,17 @@ class SettingsStateTests(unittest.TestCase):
         for _ in range(10):
             state.handle_action("down")
         self.assertEqual(state.settings_row, len(SETTINGS_ROWS) - 1)
+        self.assertEqual(len(SETTINGS_ROWS), 6)
         self.assertEqual(
             SETTINGS_ROWS,
-            ("sync_on_start", "force_sync", "language", "theme", "export_report"),
+            (
+                "sync_on_start",
+                "force_sync",
+                "language",
+                "theme",
+                "export_report",
+                "idle_timeout",
+            ),
         )
 
     def test_toggle_row(self):
@@ -199,6 +209,42 @@ class SettingsStateTests(unittest.TestCase):
         state.handle_action("accept")
         self.assertEqual(state.settings.theme, "cyberpunk")
 
+    def test_idle_timeout_row_cycles_and_wraps(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        for _ in range(len(SETTINGS_ROWS) - 1):
+            state.handle_action("down")
+        self.assertEqual(SETTINGS_ROWS[state.settings_row], "idle_timeout")
+        self.assertEqual(state.settings.idle_timeout, 300)
+        self.assertIsNone(state.settings_to_save())
+
+        seen = [state.settings.idle_timeout]
+        for _ in range(len(IDLE_TIMEOUTS) - 1):
+            state.handle_action("right")
+            seen.append(state.settings.idle_timeout)
+        self.assertEqual(seen, [300, 600, 1800, 0, 60])
+        self.assertTrue(state.settings_dirty)
+        state.handle_action("right")
+        self.assertEqual(state.settings.idle_timeout, 300)  # wraps at the end
+        self.assertFalse(state.settings_dirty)
+
+        seen = [state.settings.idle_timeout]
+        for _ in range(len(IDLE_TIMEOUTS) - 1):
+            state.handle_action("left")
+            seen.append(state.settings.idle_timeout)
+        self.assertEqual(seen, [300, 60, 0, 1800, 600])
+        state.handle_action("left")
+        self.assertEqual(state.settings.idle_timeout, 300)  # wraps at the start
+        self.assertFalse(state.settings_dirty)
+
+        # Accept cycles forward like the other choice rows.
+        seen = [state.settings.idle_timeout]
+        for _ in range(len(IDLE_TIMEOUTS) - 1):
+            state.handle_action("accept")
+            seen.append(state.settings.idle_timeout)
+        self.assertEqual(seen, [300, 600, 1800, 0, 60])
+        self.assertEqual(state.settings_to_save(), Settings(idle_timeout=60))
+
     def test_force_sync_row(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
@@ -228,7 +274,7 @@ class SettingsStateTests(unittest.TestCase):
     def test_export_report_row(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
-        for _ in range(len(SETTINGS_ROWS) - 1):
+        for _ in range(SETTINGS_ROWS.index("export_report")):
             state.handle_action("down")
         self.assertEqual(SETTINGS_ROWS[state.settings_row], "export_report")
         self.assertFalse(state.pending_report)
@@ -241,18 +287,20 @@ class SettingsStateTests(unittest.TestCase):
         self.assertIsNone(state.settings_to_save())
 
         # The other rows never ask for a report.
-        for row in range(len(SETTINGS_ROWS) - 1):
+        for row, name in enumerate(SETTINGS_ROWS):
+            if name == "export_report":
+                continue
             other = make_state()
             other.set_tab(SETTINGS_TAB)
             for _ in range(row):
                 other.handle_action("down")
             other.handle_action("accept")
-            self.assertFalse(other.pending_report, SETTINGS_ROWS[row])
+            self.assertFalse(other.pending_report, name)
 
         # Writing the report also works in --demo.
         demo = make_state(sync_enabled=False)
         demo.set_tab(SETTINGS_TAB)
-        for _ in range(len(SETTINGS_ROWS) - 1):
+        for _ in range(SETTINGS_ROWS.index("export_report")):
             demo.handle_action("down")
         demo.handle_action("accept")
         self.assertTrue(demo.pending_report)

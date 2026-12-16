@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from .. import aggregate
+from .. import aggregate, power
 from ..model import Snapshot, SystemStats
-from ..settings import LANGUAGES, THEME_NAMES, Settings
+from ..settings import IDLE_TIMEOUTS, LANGUAGES, THEME_NAMES, Settings
 from .i18n import tr
 from .theme import Theme, get_theme
 
@@ -42,6 +42,7 @@ SETTINGS_ROWS = (
     "language",
     "theme",
     "export_report",
+    "idle_timeout",
 )
 
 SORT_KEYS = aggregate.SORT_KEYS
@@ -76,6 +77,9 @@ class DashboardState:
         self.scanning = False
         self.status_text = ""
         self.status_error = False
+        # Header chips: filled in by the app and by the preview.
+        self.battery: power.Battery | None = None
+        self.clock = ""
         # Progress of the running scan and the change summary of the last one.
         self.scan_done = 0
         self.scan_total = 0
@@ -130,7 +134,7 @@ class DashboardState:
         setattr(self.settings, field, value)
         self._dirty_fields.add(field)
 
-    def _cycle(self, names: tuple[str, ...], field: str, delta: int) -> None:
+    def _cycle(self, names: tuple[str | int, ...], field: str, delta: int) -> None:
         current = getattr(self.settings, field)
         index = names.index(current) if current in names else 0
         self._set(field, names[(index + delta) % len(names)])
@@ -310,6 +314,8 @@ class DashboardState:
             self._cycle(LANGUAGES, "language", delta)
         elif row == "theme":
             self._cycle(THEME_NAMES, "theme", delta)
+        elif row == "idle_timeout":
+            self._cycle(IDLE_TIMEOUTS, "idle_timeout", delta)
         # "force_sync" and "export_report": left and right do nothing.
 
     def _accept_row(self, row: str) -> None:

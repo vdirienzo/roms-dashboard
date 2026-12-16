@@ -6,6 +6,7 @@ from roms_dashboard.model import Snapshot, SystemStats
 from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui import settings_view, views
 from roms_dashboard.ui.canvas import Canvas
+from roms_dashboard.ui.font import get_font
 from roms_dashboard.ui.settings_view import _row_value
 from roms_dashboard.ui.state import SETTINGS_ROWS, SETTINGS_TAB, DashboardState
 
@@ -29,6 +30,20 @@ def drawn(canvas: Canvas, state: DashboardState) -> list[dict]:
 
     with mock.patch.object(canvas, "draw_text", side_effect=spy):
         views.render_dashboard(canvas, state)
+    return calls
+
+
+def drawn_settings(canvas: Canvas, state: DashboardState) -> list[dict]:
+    """Every draw_text call of one frame of the settings window."""
+    calls = []
+    original = canvas.draw_text
+
+    def spy(x, y, text, color, font="normal"):
+        calls.append({"x": x, "y": y, "text": text, "color": color, "font": font})
+        return original(x, y, text, color, font)
+
+    with mock.patch.object(canvas, "draw_text", side_effect=spy):
+        settings_view.render_settings(canvas, state, 0.0)
     return calls
 
 
@@ -66,16 +81,82 @@ class SettingsViewTests(unittest.TestCase):
         self.assertEqual(_row_value(state, "language"), ("choice", "English", "text"))
         self.assertEqual(_row_value(state, "theme"), ("choice", "Cyberpunk", "text"))
         self.assertEqual(_row_value(state, "export_report"), ("action", "EXPORT", "cyan"))
+        self.assertEqual(
+            _row_value(state, "idle_timeout"), ("choice", "5 min", "text")
+        )
+        state.settings.idle_timeout = 0
+        self.assertEqual(
+            _row_value(state, "idle_timeout"), ("choice", "Never", "text")
+        )
 
     def test_every_row_is_drawn(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
         canvas = Canvas(640, 480, state.theme.bg)
         texts = [call["text"] for call in drawn(canvas, state)]
-        self.assertEqual(len(SETTINGS_ROWS), 5)
+        self.assertEqual(len(SETTINGS_ROWS), 6)
         self.assertEqual(settings_view.ROW_H, 48)
         for row in SETTINGS_ROWS:
             self.assertIn(state.tr(f"settings.{row}"), texts)
+
+    def test_six_rows_and_the_status_line_stay_inside_the_panel(self):
+        """The panel spans views.TOP..views.BOTTOM; nothing may cross its border.
+
+        Rows are 48 px from ROW_TOP and the status line is drawn 12 px under
+        the last one. The glyph metrics of the font give the lowest row each
+        text reaches, so a taller string fails here instead of being drawn
+        over the border of the panel.
+        """
+        font = get_font("normal")
+
+        def lowest_row(call: dict) -> int:
+            extents = [
+                font.glyph(ch).yoff + font.glyph(ch).height for ch in call["text"]
+            ]
+            return call["y"] + max(extents, default=0)
+
+        self.assertEqual(len(SETTINGS_ROWS), 6)
+        self.assertEqual((settings_view.ROW_H, settings_view.ROW_TOP), (48, 40))
+        last_row_top = (
+            views.TOP
+            + settings_view.ROW_TOP
+            + (len(SETTINGS_ROWS) - 1) * settings_view.ROW_H
+        )
+        last_row_bottom = last_row_top + settings_view.ROW_H - 4
+        # The border of the panel is its last row.
+        self.assertLessEqual(last_row_bottom, views.BOTTOM - 1)
+
+        for language in LANGUAGES:
+            for status in ("save_error", "export_done", "export_error"):
+                state = make_state(settings=Settings(language=language))
+                state.set_tab(SETTINGS_TAB)
+                state.settings_row = len(SETTINGS_ROWS) - 1
+                if status == "save_error":
+                    state.settings_error = "Read-only file system"
+                elif status == "export_done":
+                    state.report_status = "done"
+                    state.report_path = "report.txt"
+                else:
+                    state.report_status = "error"
+                canvas = Canvas(640, 480, state.theme.bg)
+                calls = drawn_settings(canvas, state)
+                below = [call for call in calls if call["y"] >= last_row_bottom]
+                self.assertEqual(len(below), 1, f"{language}:{status}")
+                self.assertEqual(
+                    below[0]["y"],
+                    last_row_top + settings_view.ROW_H + 12,
+                    f"{language}:{status}",
+                )
+                self.assertLessEqual(
+                    lowest_row(below[0]),
+                    views.BOTTOM - 1,
+                    f"{language}:{status}",
+                )
+                for call in calls:
+                    if last_row_top <= call["y"] < last_row_bottom:
+                        self.assertLessEqual(
+                            lowest_row(call), last_row_bottom, f"{language}:{status}"
+                        )
 
     def test_export_status_lines(self):
         state = make_state()

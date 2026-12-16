@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from roms_dashboard import aggregate
+from roms_dashboard import aggregate, power
 from roms_dashboard.model import Snapshot, SystemStats
 from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui.canvas import Canvas
@@ -45,6 +45,7 @@ ALLOWED_LITERALS = {
     "down",
     "/",
     "02d",
+    "%",
     "",
     # Not drawn text: the separators of the footer hints, a sort key, an
     # attribute name, the time format of the status chip and the keys of the
@@ -96,6 +97,7 @@ ALLOWED_LITERALS = {
     "force_sync",
     "language",
     "export_report",
+    "idle_timeout",
     # The values of state.report_status (settings_view): compared, never drawn.
     "done",
     "error",
@@ -109,7 +111,7 @@ def drawn(canvas: Canvas, state: DashboardState) -> list[dict]:
     original = canvas.draw_text
 
     def spy(x, y, text, color, font="normal"):
-        calls.append({"x": x, "y": y, "text": text, "font": font})
+        calls.append({"x": x, "y": y, "text": text, "font": font, "color": color})
         return original(x, y, text, color, font)
 
     with mock.patch.object(canvas, "draw_text", side_effect=spy):
@@ -130,6 +132,27 @@ def drawn_chips(canvas: Canvas, state: DashboardState) -> list[str]:
     with mock.patch.object(views, "_chip", side_effect=spy):
         views.render_dashboard(canvas, state)
     return texts
+
+
+def header_chips(canvas: Canvas, state: DashboardState) -> list[tuple[int, int, int, int]]:
+    """The outer rectangle (x, y, w, h) of every chip of the header.
+
+    Every chip is two chamfered fills, the inner one a pixel inside the outer
+    one, so the fills that are not the inner one of another are the chips.
+    """
+    views._ANIM_CACHE = None
+    boxes = []
+    original = views._chamfer_fill
+
+    def spy(cv, x, y, w, h, cut, color):
+        if y < 41:
+            boxes.append((x, y, w, h))
+        return original(cv, x, y, w, h, cut, color)
+
+    with mock.patch.object(views, "_chamfer_fill", side_effect=spy):
+        views.render_dashboard(canvas, state)
+    inner = {(x + 1, y + 1, w - 2, h - 2) for x, y, w, h in boxes}
+    return [box for box in boxes if box not in inner]
 
 
 def string_literals(source: str) -> list[tuple[int, str]]:
@@ -578,6 +601,193 @@ class ViewsTests(unittest.TestCase):
             f"SINCRONIZADO {stamp} · 12,4 s",
             [call["text"] for call in drawn(canvas, spanish)],
         )
+
+    def assert_chips_are_separated(self, boxes, label=""):
+        """No chip of the header covers another one.
+
+        The header draws the console chip, the status chip and then the clock
+        and the battery chips from right to left: the two last ones keep
+        CHIP_CLEARANCE px from the console chip and CHIP_GAP px from the
+        status chip and from each other.
+        """
+        console, status, *chips = boxes
+        for chip in chips:
+            self.assertGreaterEqual(
+                chip[0],
+                console[0] + console[2] + views.CHIP_CLEARANCE,
+                f"{label}: {boxes}",
+            )
+            self.assertLessEqual(
+                chip[0] + chip[2], status[0] - views.CHIP_GAP, f"{label}: {boxes}"
+            )
+        # The chips are drawn from right to left.
+        for first, second in zip(chips, chips[1:]):
+            self.assertGreaterEqual(
+                first[0], second[0] + second[2] + views.CHIP_GAP, f"{label}: {boxes}"
+            )
+
+    def test_header_shows_the_battery_and_the_clock_chips(self):
+        state = DashboardState(rich_snapshot())
+        state.set_tab(state_mod.TAB_OVERVIEW)
+        canvas = Canvas(640, 480, state.theme.bg)
+        # By default the header has the console chip and the status chip only.
+        self.assertEqual(len(header_chips(canvas, state)), 2)
+        self.assertNotIn("87%", [call["text"] for call in drawn(canvas, state)])
+
+        state.battery = power.Battery(87, False)
+        state.clock = "14:33"
+        calls = drawn(canvas, state)
+        self.assertEqual(len(header_chips(canvas, state)), 4)
+        for text in ("87%", "14:33"):
+            chips = [call for call in calls if call["text"] == text]
+            self.assertEqual(len(chips), 1, text)
+            self.assertEqual(chips[0]["y"], 13, text)
+            self.assertEqual(chips[0]["font"], "small", text)
+        # The battery chip is on the left of the clock chip.
+        self.assertLess(
+            [call for call in calls if call["text"] == "87%"][0]["x"],
+            [call for call in calls if call["text"] == "14:33"][0]["x"],
+        )
+
+    def test_header_chips_never_overlap(self):
+        """Whatever the status text is, no chip covers another one.
+
+        Every status text of every language is checked, the widest one
+        included, and then a status text too wide for the two chips.
+        """
+        for language in LANGUAGES:
+            for variant in ("progress", "scanning", "error", "duration", "no_data"):
+                state = DashboardState(
+                    rich_snapshot(), settings=Settings(language=language)
+                )
+                state.set_tab(state_mod.TAB_OVERVIEW)
+                state.battery = power.Battery(100, False)
+                state.clock = "14:33"
+                state.scanning = variant in ("progress", "scanning")
+                state.scan_done = 1234567 if variant == "progress" else 0
+                state.scan_total = 9876543 if variant == "progress" else 0
+                state.status_error = variant == "error"
+                state.status_text = (
+                    "No se pudo leer /userdata/roms" if variant == "error" else ""
+                )
+                if variant == "duration":
+                    state.snapshot.scan_seconds = 12.4
+                if variant == "no_data":
+                    state.snapshot = Snapshot()
+                canvas = Canvas(640, 480, state.theme.bg)
+                boxes = header_chips(canvas, state)
+                self.assertGreaterEqual(len(boxes), 2, f"{language}: {variant}")
+                self.assert_chips_are_separated(boxes, f"{language}: {variant}")
+
+        # A status text wide enough to leave the chips no room: they are
+        # dropped instead of covering the console chip. The width of the text
+        # is swept around the room of the clock chip and of the battery chip,
+        # and far beyond it.
+        state = DashboardState(rich_snapshot())
+        state.set_tab(state_mod.TAB_OVERVIEW)
+        state.battery = power.Battery(100, False)
+        state.clock = "14:33"
+        canvas = Canvas(640, 480, state.theme.bg)
+        status = [
+            call
+            for call in drawn(canvas, state)
+            if call["font"] == "bold" and call["y"] == 14
+        ][0]["text"]
+        measure = canvas.text_width
+        boxes = header_chips(canvas, state)
+        console_right = boxes[0][0] + boxes[0][2]
+        clock_w = views._chip_width(canvas, state.clock)
+        # The width at which the clock chip would start 4 px right of the
+        # console chip; every pixel more moves the chips one pixel left.
+        room = boxes[1][0] - (console_right + 4 + views.CHIP_GAP + clock_w)
+        for extra in (*range(-12, 13), 60, *range(64, 76), 250):
+            width = measure(status, "bold") + room + extra
+
+            def wide(text, font="normal", width=width):
+                return width if text == status else measure(text, font)
+
+            with mock.patch.object(canvas, "text_width", side_effect=wide):
+                boxes = header_chips(canvas, state)
+            self.assert_chips_are_separated(boxes, f"status +{extra}")
+
+    def test_battery_and_clock_changes_reach_the_frame(self):
+        state = DashboardState(rich_snapshot())
+        state.set_tab(state_mod.TAB_OVERVIEW)
+        state.battery = power.Battery(87, False)
+        state.clock = "14:33"
+        canvas = Canvas(640, 480, state.theme.bg)
+        views.render_dashboard(canvas, state, now=100.0)
+        first = bytes(canvas.buffer)
+        for battery, clock in (
+            (power.Battery(86, False), "14:33"),
+            (power.Battery(87, True), "14:33"),
+            (None, "14:33"),
+            (power.Battery(87, False), "14:34"),
+            (power.Battery(87, False), ""),
+        ):
+            state.battery = battery
+            state.clock = clock
+            views.render_dashboard(canvas, state, now=100.0)
+            self.assertNotEqual(bytes(canvas.buffer), first, f"{battery}: {clock}")
+        state.battery = power.Battery(87, False)
+        state.clock = "14:33"
+        views.render_dashboard(canvas, state, now=100.0)
+        self.assertEqual(bytes(canvas.buffer), first)
+
+    def test_battery_chip_color(self):
+        state = DashboardState(rich_snapshot())
+        state.set_tab(state_mod.TAB_OVERVIEW)
+        t = state.theme
+        canvas = Canvas(640, 480, t.bg)
+        for battery, color in (
+            (power.Battery(87, True), t.lime),
+            (power.Battery(5, True), t.lime),
+            (power.Battery(15, False), t.red),
+            (power.Battery(0, False), t.red),
+            (power.Battery(16, False), t.amber),
+            (power.Battery(30, False), t.amber),
+            (power.Battery(31, False), t.text),
+            (power.Battery(100, False), t.text),
+        ):
+            state.battery = battery
+            texts = [
+                call
+                for call in drawn(canvas, state)
+                if call["text"] == f"{battery.capacity}%"
+            ]
+            self.assertEqual(len(texts), 1, battery)
+            self.assertEqual(texts[0]["color"], color, battery)
+
+    def test_battery_icon(self):
+        """A 14x8 outline, a 2x4 nub and a fill as wide as the capacity."""
+        t = THEMES["cyberpunk"]
+
+        def lit(canvas):
+            return {
+                (x, y)
+                for y in range(canvas.height)
+                for x in range(canvas.width)
+                if tuple(canvas.buffer[(y * canvas.width + x) * 3 :][:3]) == t.text
+            }
+
+        outline = {(4, y) for y in range(4, 12)} | {(17, y) for y in range(4, 12)}
+        outline |= {(x, 4) for x in range(4, 18)} | {(x, 11) for x in range(4, 18)}
+        nub = {(x, y) for x in (18, 19) for y in range(6, 10)}
+        for capacity, fill_w in ((0, 0), (1, 1), (4, 1), (50, 6), (100, 12)):
+            canvas = Canvas(32, 16, t.bg)
+            views._battery_icon(canvas, 4, 4, capacity, t.text)
+            fill = {(x, y) for x in range(5, 5 + fill_w) for y in range(5, 11)}
+            self.assertEqual(lit(canvas), outline | nub | fill, capacity)
+
+    def test_idle_timeout_change_changes_the_frame(self):
+        state = DashboardState(rich_snapshot())
+        state.set_tab(state_mod.SETTINGS_TAB)
+        canvas = Canvas(640, 480, state.theme.bg)
+        views.render_dashboard(canvas, state, now=100.0)
+        first = bytes(canvas.buffer)
+        state.settings.idle_timeout = 0
+        views.render_dashboard(canvas, state, now=100.0)
+        self.assertNotEqual(bytes(canvas.buffer), first)
 
     def test_systems_header_chips_follow_the_sort_and_the_extension(self):
         state = DashboardState(rich_snapshot())

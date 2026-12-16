@@ -9,7 +9,9 @@ from roms_dashboard import settings as settings_mod
 from roms_dashboard.settings import (
     DEFAULT_LANGUAGE,
     DEFAULT_THEME,
+    IDLE_TIMEOUTS,
     LANGUAGES,
+    SETTINGS_VERSION,
     THEME_NAMES,
     Settings,
     default_settings_path,
@@ -24,6 +26,9 @@ class SettingsDefaultsTests(unittest.TestCase):
         self.assertEqual(s.language, "en")
         self.assertEqual(s.theme, "cyberpunk")
         self.assertTrue(s.sync_on_start)
+        self.assertEqual(s.idle_timeout, 300)
+        self.assertEqual(IDLE_TIMEOUTS, (0, 60, 300, 600, 1800))
+        self.assertEqual(SETTINGS_VERSION, 2)
         self.assertEqual(LANGUAGES, ("en", "es", "fr", "it", "de"))
         self.assertEqual(DEFAULT_LANGUAGE, "en")
         self.assertEqual(
@@ -99,6 +104,27 @@ class LoadSettingsTests(unittest.TestCase):
             s = load_settings(path)
         self.assertEqual(s, Settings(language="de"))
 
+    def test_idle_timeout_loads_only_from_the_allowed_values(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            for value in IDLE_TIMEOUTS:
+                Path(path).write_text(
+                    json.dumps({"idle_timeout": value}), encoding="utf-8"
+                )
+                self.assertEqual(load_settings(path).idle_timeout, value, value)
+
+    def test_invalid_idle_timeout_falls_back_to_the_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            # A file without the field keeps the default too.
+            Path(path).write_text(json.dumps({"language": "de"}), encoding="utf-8")
+            self.assertEqual(load_settings(path).idle_timeout, 300)
+            for value in (None, True, False, "300", 300.0, 120, -60, [300]):
+                Path(path).write_text(
+                    json.dumps({"idle_timeout": value}), encoding="utf-8"
+                )
+                self.assertEqual(load_settings(path).idle_timeout, 300, repr(value))
+
 
 class SaveSettingsTests(unittest.TestCase):
     def test_round_trip(self):
@@ -111,16 +137,27 @@ class SaveSettingsTests(unittest.TestCase):
             self.assertEqual(
                 data,
                 {
-                    "version": 1,
+                    "version": SETTINGS_VERSION,
                     "language": "fr",
                     "theme": "synthwave",
                     "sync_on_start": False,
+                    "idle_timeout": 300,
                 },
             )
             self.assertEqual(
                 load_settings(path),
                 Settings(language="fr", theme="synthwave", sync_on_start=False),
             )
+
+    def test_every_idle_timeout_round_trips(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            for value in IDLE_TIMEOUTS:
+                save_settings(path, Settings(idle_timeout=value))
+                data = json.loads(Path(path).read_text(encoding="utf-8"))
+                self.assertEqual(data["version"], SETTINGS_VERSION)
+                self.assertEqual(data["idle_timeout"], value, value)
+                self.assertEqual(load_settings(path).idle_timeout, value, value)
 
     def test_write_is_atomic_and_leaves_no_temporary_file(self):
         with tempfile.TemporaryDirectory() as td:

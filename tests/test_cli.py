@@ -4,12 +4,14 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from roms_dashboard import cli
 from roms_dashboard.model import load_snapshot
+from roms_dashboard.power import Battery
 from roms_dashboard.settings import Settings, load_settings, save_settings
 from roms_dashboard.ui.state import TABS
 
@@ -58,6 +60,20 @@ class FakeWorker:
 
     def start(self):
         self.started = True
+
+
+class RecordingApp:
+    """Stands in for DashboardApp and remembers how cli.main() built it."""
+
+    instances = []
+
+    def __init__(self, *args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+        type(self).instances.append(self)
+
+    def run(self):
+        pass
 
 
 class CliTests(unittest.TestCase):
@@ -462,6 +478,60 @@ class CliTests(unittest.TestCase):
                 rc = cli.main(["--demo", "--scan-only", "--report", report])
             self.assertEqual(rc, 1)
             self.assertIn("ERROR: could not write the report:", err.getvalue())
+
+    def _built_app(self, extra):
+        """Run cli.main() with a stand-in app and return how it was built."""
+        with tempfile.TemporaryDirectory() as td:
+            args = [
+                "--settings",
+                os.path.join(td, "settings.json"),
+                "--no-cache",
+            ] + extra
+            RecordingApp.instances = []
+            with mock.patch(
+                "roms_dashboard.ui.sdl.SdlBackend", FakeSdlBackend
+            ), mock.patch("roms_dashboard.cli.DashboardApp", RecordingApp):
+                rc = cli.main(args)
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(RecordingApp.instances), 1)
+            return RecordingApp.instances[0]
+
+    def test_the_app_exits_when_idle_unless_demo(self):
+        self.assertTrue(self._built_app([]).kwargs["idle_exit"])
+        self.assertFalse(self._built_app(["--demo"]).kwargs["idle_exit"])
+
+    def _preview_states(self, td, battery):
+        """The states _render_preview() builds, with a fixed battery reading."""
+        states = []
+        real_render = cli.views.render_dashboard
+
+        def record(canvas, state, **kwargs):
+            states.append(state)
+            return real_render(canvas, state, **kwargs)
+
+        with mock.patch(
+            "roms_dashboard.cli.views.render_dashboard", record
+        ), mock.patch(
+            "roms_dashboard.cli.power.read_battery", return_value=battery
+        ), contextlib.redirect_stdout(io.StringIO()):
+            cli._render_preview(
+                cli.build_demo_snapshot(), td, Settings(), {}, sync_enabled=False
+            )
+        return states
+
+    def test_preview_states_carry_the_clock_and_the_battery(self):
+        with tempfile.TemporaryDirectory() as td:
+            states = self._preview_states(td, Battery(42, True))
+            self.assertEqual(len(states), len(TABS))
+            for state in states:
+                self.assertEqual(state.clock, time.strftime("%H:%M"))
+                self.assertEqual(state.battery, Battery(42, True))
+
+    def test_preview_states_have_no_battery_without_one(self):
+        with tempfile.TemporaryDirectory() as td:
+            for state in self._preview_states(td, None):
+                self.assertEqual(state.clock, time.strftime("%H:%M"))
+                self.assertIsNone(state.battery)
 
 
 if __name__ == "__main__":

@@ -7,13 +7,16 @@ import threading
 import time
 from typing import Callable
 
-from . import aggregate, report, scanner
+from . import aggregate, power, report, scanner
 from .model import Snapshot, load_snapshot, save_snapshot
 from .settings import save_settings
 from .ui import views
 from .ui.state import SETTINGS_TAB, DashboardState
 
 DEFAULT_CACHE = "/userdata/system/tools/roms-dashboard/cache.json"
+
+# Seconds between two battery readings; the clock is refreshed on every frame.
+BATTERY_INTERVAL = 30.0
 
 
 def default_cache_path() -> str:
@@ -69,6 +72,7 @@ class DashboardApp:
         cache_path: str | None = None,
         scan_factory: Callable[[], ScanWorker | None] | None = None,
         settings_path: str | None = None,
+        idle_exit: bool = True,
     ):
         self.state = state
         self.backend = backend
@@ -77,9 +81,12 @@ class DashboardApp:
         self.cache_path = cache_path
         self.scan_factory = scan_factory
         self.settings_path = settings_path
+        self.idle_exit = idle_exit
         self.running = True
         self.dirty = True
         self._worker_handled = False
+        self._last_input = time.monotonic()
+        self._battery_read_at: float | None = None
         # Diagnostic switches (see ui/sdl.py): log every action and optionally
         # keep the loop alive so a full button sequence can be recorded.
         self._no_quit = bool(os.environ.get("ROM_DASHBOARD_NO_QUIT"))
@@ -168,7 +175,43 @@ class DashboardApp:
         if logger is not None:
             logger(message)
 
+    def sample_status(self, now: float) -> None:
+        """Refresh the header chips: the clock on every call, the battery
+        at most every BATTERY_INTERVAL seconds (the first call reads it)."""
+        if (
+            self._battery_read_at is None
+            or now - self._battery_read_at >= BATTERY_INTERVAL
+        ):
+            self._battery_read_at = now
+            battery = power.read_battery()
+            if battery != self.state.battery:
+                self.state.battery = battery
+                self.dirty = True
+        clock = time.strftime("%H:%M")
+        if clock != self.state.clock:
+            self.state.clock = clock
+            self.dirty = True
+
+    def _check_idle_exit(self, now: float) -> None:
+        """Leave the app after the configured time without input.
+
+        A running scan postpones the exit; finishing a scan does not
+        reset the timer.
+        """
+        timeout = self.state.settings.idle_timeout
+        if not self.idle_exit or self._no_quit or timeout <= 0:
+            return
+        if self.state.scanning:
+            return
+        idle = now - self._last_input
+        if idle < timeout:
+            return
+        self._log(f"idle exit after {int(idle)}s")
+        self._save_settings()
+        self.running = False
+
     def handle_action(self, action: str) -> None:
+        self._last_input = time.monotonic()
         if action == "quit":
             self._log(f"action=quit no_quit={self._no_quit}")
             self._save_settings()
@@ -233,6 +276,7 @@ class DashboardApp:
                     self.state.scan_total = total
                     self.dirty = True
             now = time.monotonic()
+            self.sample_status(now)
             animating = self.state.is_animating(now)
             if animating or was_animating:
                 self.dirty = True
@@ -256,4 +300,5 @@ class DashboardApp:
                 if not self.running:
                     break
             self.check_worker()
+            self._check_idle_exit(now)
         self._save_settings()

@@ -19,6 +19,8 @@ class SpanishCatalogTests(unittest.TestCase):
         self.assertEqual(tr("es", "tab.profile"), "Perfil")
         self.assertEqual(tr("es", "settings.export_report"), "Exportar informe")
         self.assertEqual(tr("es", "settings.on"), "SÍ")
+        self.assertEqual(tr("es", "settings.idle_never"), "Nunca")
+        self.assertEqual(tr("es", "settings.idle_minutes", minutes="30"), "30 min")
         self.assertEqual(tr("es", "systems.name_unconfigured", name="x"), "x · no configurado")
 
 

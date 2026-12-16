@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
-from . import aggregate, scanner
+from . import aggregate, power, scanner
 from .app import DashboardApp, ScanWorker, default_cache_path
 from .demo import build_demo_snapshot
 from .model import Snapshot, load_snapshot, save_snapshot
@@ -111,6 +112,10 @@ def _render_preview(
             sync_enabled=sync_enabled,
         )
         state.set_tab(tab)
+        # The preview shows what the console shows: same clock, same battery
+        # (no battery chip on a machine without a battery).
+        state.clock = time.strftime("%H:%M")
+        state.battery = power.read_battery()
         canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
         views.render_dashboard(canvas, state)
         path = os.path.join(directory, f"tab{tab}.ppm")
@@ -227,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         cache_path=None if (args.no_cache or args.demo) else args.cache,
         scan_factory=None if args.demo else scan_factory,
         settings_path=settings_path,
+        idle_exit=not args.demo,
     )
     try:
         app.run()
