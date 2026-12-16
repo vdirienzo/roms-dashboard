@@ -3,8 +3,10 @@ import tempfile
 import unittest
 
 from roms_dashboard.model import Snapshot, SystemStats
+from roms_dashboard.settings import THEME_NAMES, Settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import DashboardState
+from roms_dashboard.ui.theme import THEMES
 from roms_dashboard.ui import views
 
 
@@ -105,7 +107,7 @@ class ViewsTests(unittest.TestCase):
             for tab in range(4):
                 state = DashboardState(snap)
                 state.set_tab(tab)
-                canvas = Canvas(640, 480, views.BG)
+                canvas = Canvas(640, 480, state.theme.bg)
                 views.render_dashboard(canvas, state)
                 colors = {
                     tuple(canvas.buffer[i : i + 3])
@@ -121,7 +123,7 @@ class ViewsTests(unittest.TestCase):
         state.cycle_extension()
         state.cycle_sort()
         state.move(1)
-        canvas = Canvas(640, 480, views.BG)
+        canvas = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(canvas, state)
 
         state.set_tab(2)
@@ -138,26 +140,26 @@ class ViewsTests(unittest.TestCase):
         state = DashboardState(Snapshot())
         for tab in range(4):
             state.set_tab(tab)
-            canvas = Canvas(640, 480, views.BG)
+            canvas = Canvas(640, 480, state.theme.bg)
             views.render_dashboard(canvas, state)
         state.scanning = True
         state.set_tab(1)
-        views.render_dashboard(Canvas(640, 480, views.BG), state)
+        views.render_dashboard(Canvas(640, 480, state.theme.bg), state)
         state.scanning = False
         state.status_error = True
         state.status_text = "No se pudo leer /userdata/roms"
-        views.render_dashboard(Canvas(640, 480, views.BG), state)
+        views.render_dashboard(Canvas(640, 480, state.theme.bg), state)
 
     def test_bars_animate_and_settle(self):
         state = DashboardState(rich_snapshot())
         state.set_tab(0)
         start = 100.0
         state.start_animation(now=start)
-        early = Canvas(640, 480, views.BG)
+        early = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(early, state, now=start + 0.01)
-        late = Canvas(640, 480, views.BG)
+        late = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(late, state, now=start + 0.35)
-        final = Canvas(640, 480, views.BG)
+        final = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(final, state, now=start + 2.0)
         self.assertNotEqual(early.buffer, late.buffer)
         self.assertNotEqual(late.buffer, final.buffer)
@@ -165,9 +167,9 @@ class ViewsTests(unittest.TestCase):
         state.cycle_extension()
         state.cycle_sort()
         state.start_animation(now=start)
-        s0 = Canvas(640, 480, views.BG)
+        s0 = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(s0, state, now=start + 0.01)
-        s1 = Canvas(640, 480, views.BG)
+        s1 = Canvas(640, 480, state.theme.bg)
         views.render_dashboard(s1, state, now=start + 0.3)
         self.assertNotEqual(s0.buffer, s1.buffer)
 
@@ -187,6 +189,44 @@ class ViewsTests(unittest.TestCase):
             self.assertNotIn("Clear", hint)
         self.assertIn("Move", hints[1])
         self.assertNotIn("Move", hints[0])
+
+    def test_every_theme_renders_every_tab(self):
+        snap = rich_snapshot()
+        for theme_name in THEME_NAMES:
+            state = DashboardState(snap, settings=Settings(theme=theme_name))
+            for tab in range(4):
+                state.set_tab(tab)
+                canvas = Canvas(640, 480, state.theme.bg)
+                views.render_dashboard(canvas, state)
+                colors = {
+                    tuple(canvas.buffer[i : i + 3])
+                    for i in range(0, len(canvas.buffer), 3 * 97)
+                }
+                self.assertGreater(len(colors), 5, f"{theme_name} tab {tab}")
+                # Pixel (0, 0) is the first grid line of the background.
+                self.assertEqual(
+                    tuple(canvas.buffer[0:3]), state.theme.bg_grid, theme_name
+                )
+
+    def test_theme_change_changes_the_frame(self):
+        state = DashboardState(rich_snapshot())
+        canvas = Canvas(640, 480, state.theme.bg)
+        views.render_dashboard(canvas, state)
+        cyberpunk = bytes(canvas.buffer)
+        state.settings.theme = "matrix"
+        views.render_dashboard(canvas, state)
+        self.assertNotEqual(bytes(canvas.buffer), cyberpunk)
+
+    def test_background_cache_is_keyed_by_theme(self):
+        canvas = Canvas(640, 480)
+        views._draw_background(canvas, THEMES["cyberpunk"])
+        cyberpunk = bytes(canvas.buffer)
+        views._draw_background(canvas, THEMES["matrix"])
+        matrix = bytes(canvas.buffer)
+        self.assertNotEqual(cyberpunk, matrix)
+        self.assertEqual(tuple(canvas.buffer[0:3]), THEMES["matrix"].bg_grid)
+        views._draw_background(canvas, THEMES["cyberpunk"])
+        self.assertEqual(bytes(canvas.buffer), cyberpunk)
 
 
 if __name__ == "__main__":

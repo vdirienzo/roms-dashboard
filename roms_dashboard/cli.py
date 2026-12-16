@@ -51,7 +51,7 @@ def _render_preview(snapshot: Snapshot, directory: str) -> None:
     for tab in range(4):
         state = DashboardState(snapshot)
         state.set_tab(tab)
-        canvas = Canvas(views.WIDTH, views.HEIGHT, views.BG)
+        canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
         views.render_dashboard(canvas, state)
         path = os.path.join(directory, f"tab{tab}.ppm")
         canvas.save_ppm(path)
@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         worker = ScanWorker(args.root, args.es_systems, args.userdata)
 
     state = DashboardState(initial)
-    canvas = Canvas(views.WIDTH, views.HEIGHT, views.BG)
+    canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
     try:
         from .ui.sdl import SdlBackend
 

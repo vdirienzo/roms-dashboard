@@ -98,7 +98,7 @@ class DashboardAppTests(unittest.TestCase):
     def test_handle_action_and_run_loop(self):
         state = self.make_state()
         backend = FakeBackend([["right"], ["down"], ["quit"]])
-        canvas = Canvas(640, 480, views.BG)
+        canvas = Canvas(640, 480, state.theme.bg)
         app = DashboardApp(state, backend, canvas)
         app.run()
         self.assertEqual(state.tab, 1)
@@ -107,7 +107,7 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_app_starts_animation_on_actions_and_new_data(self):
         state = self.make_state()
-        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, views.BG))
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
         self.assertIsNotNone(state.anim_started)
         first = state.anim_started
         app.handle_action("right")
@@ -137,7 +137,7 @@ class DashboardAppTests(unittest.TestCase):
             cache = os.path.join(td, "sub", "cache.json")
             state = self.make_state()
             backend = FakeBackend([])
-            app = DashboardApp(state, backend, Canvas(640, 480, views.BG), cache_path=cache)
+            app = DashboardApp(state, backend, Canvas(640, 480, state.theme.bg), cache_path=cache)
             new_snap = Snapshot(
                 systems=[
                     SystemStats(
@@ -163,7 +163,7 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_scan_error_keeps_previous_snapshot(self):
         state = self.make_state()
-        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, views.BG))
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
         app.worker = FakeWorker(finished=True, error=RuntimeError("permission denied"))
         app.check_worker()
         self.assertFalse(state.scanning)
