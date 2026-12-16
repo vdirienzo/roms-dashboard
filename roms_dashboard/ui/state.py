@@ -8,8 +8,8 @@ from dataclasses import replace
 from .. import aggregate, power
 from ..model import Snapshot, SystemStats
 from ..settings import IDLE_TIMEOUTS, LANGUAGES, THEME_NAMES, Settings
-from .i18n import tr
-from .theme import Theme, get_theme
+from .i18n import LANGUAGE_NAMES, tr
+from .theme import THEME_LABELS, Theme, get_theme
 
 ANIM_DURATION_MS = 520
 ANIM_STAGGER_MS = 32
@@ -41,9 +41,12 @@ SETTINGS_ROWS = (
     "force_sync",
     "language",
     "theme",
+    "show_battery",
+    "show_clock",
     "export_report",
     "idle_timeout",
 )
+SETTINGS_CHOICE_ROWS = ("language", "theme", "idle_timeout")
 
 SORT_KEYS = aggregate.SORT_KEYS
 SCRAPE_FILTERS = aggregate.SCRAPE_FILTERS
@@ -89,6 +92,9 @@ class DashboardState:
         self.anim_started: float | None = None
         # Settings window.
         self.settings_row = 0
+        # Row whose dropdown is open, and the option highlighted in it.
+        self.settings_dropdown: str | None = None
+        self.settings_dropdown_index = 0
         self.pending_sync = False
         self.settings_error = ""
         # Text report: asked for in the settings window, written by the app.
@@ -134,10 +140,36 @@ class DashboardState:
         setattr(self.settings, field, value)
         self._dirty_fields.add(field)
 
-    def _cycle(self, names: tuple[str | int, ...], field: str, delta: int) -> None:
-        current = getattr(self.settings, field)
-        index = names.index(current) if current in names else 0
-        self._set(field, names[(index + delta) % len(names)])
+    def settings_dropdown_options(
+        self, row: str | None = None
+    ) -> list[tuple[object, str]]:
+        """The (value, label) options of a choice row's dropdown."""
+        row = self.settings_dropdown if row is None else row
+        if row == "language":
+            return [(code, LANGUAGE_NAMES[code]) for code in LANGUAGES]
+        if row == "theme":
+            return [(name, THEME_LABELS[name]) for name in THEME_NAMES]
+        if row == "idle_timeout":
+            options: list[tuple[object, str]] = []
+            for seconds in IDLE_TIMEOUTS:
+                if seconds == 0:
+                    label = self.tr("settings.idle_never")
+                else:
+                    label = self.tr(
+                        "settings.idle_minutes", minutes=str(seconds // 60)
+                    )
+                options.append((seconds, label))
+            return options
+        return []
+
+    def _open_settings_dropdown(self, row: str) -> None:
+        options = self.settings_dropdown_options(row)
+        if not options:
+            return
+        current = getattr(self.settings, row)
+        values = [value for value, _ in options]
+        self.settings_dropdown = row
+        self.settings_dropdown_index = values.index(current) if current in values else 0
 
     # ----- animation and data -----
 
@@ -175,6 +207,8 @@ class DashboardState:
 
     def set_tab(self, index: int) -> None:
         target = index % len(TABS)
+        if target != self.tab:
+            self.settings_dropdown = None
         if target == SETTINGS_TAB and self.tab != SETTINGS_TAB:
             self._prev_tab = self.tab
         self.tab = target
@@ -293,39 +327,47 @@ class DashboardState:
         # not use them.
 
     def _handle_settings_action(self, action: str) -> None:
+        if self.settings_dropdown is not None:
+            self._handle_settings_dropdown_action(action)
+            return
         row = SETTINGS_ROWS[self.settings_row]
         if action == "up":
             self.settings_row = max(0, self.settings_row - 1)
         elif action == "down":
             self.settings_row = min(len(SETTINGS_ROWS) - 1, self.settings_row + 1)
-        elif action == "left":
-            self._change_row(row, -1)
-        elif action == "right":
-            self._change_row(row, 1)
         elif action == "accept":
             self._accept_row(row)
         elif action == "back":
             self.set_tab(self._prev_tab)
+        # Left and right do nothing: values are changed through the dropdown
+        # or the toggle opened with accept (A).
 
-    def _change_row(self, row: str, delta: int) -> None:
-        if row == "sync_on_start":
-            self._set("sync_on_start", delta > 0)
-        elif row == "language":
-            self._cycle(LANGUAGES, "language", delta)
-        elif row == "theme":
-            self._cycle(THEME_NAMES, "theme", delta)
-        elif row == "idle_timeout":
-            self._cycle(IDLE_TIMEOUTS, "idle_timeout", delta)
-        # "force_sync" and "export_report": left and right do nothing.
+    def _handle_settings_dropdown_action(self, action: str) -> None:
+        row = self.settings_dropdown
+        options = self.settings_dropdown_options(row)
+        if not options:
+            self.settings_dropdown = None
+            return
+        count = len(options)
+        if action in ("up", "left"):
+            self.settings_dropdown_index = (self.settings_dropdown_index - 1) % count
+        elif action in ("down", "right"):
+            self.settings_dropdown_index = (self.settings_dropdown_index + 1) % count
+        elif action == "accept":
+            value = options[self.settings_dropdown_index][0]
+            self.settings_dropdown = None
+            self._set(row, value)
+        elif action == "back":
+            self.settings_dropdown = None
 
     def _accept_row(self, row: str) -> None:
-        if row == "sync_on_start":
-            self._set("sync_on_start", not self.settings.sync_on_start)
+        if row in ("sync_on_start", "show_battery", "show_clock"):
+            self._set(row, not getattr(self.settings, row))
         elif row == "force_sync":
             if self.sync_enabled and not self.scanning:
                 self.pending_sync = True
         elif row == "export_report":
             # Writing the report also works in --demo.
             self.pending_report = True
-        else:
-            self._change_row(row, 1)
+        elif row in SETTINGS_CHOICE_ROWS:
+            self._open_settings_dropdown(row)

@@ -21,6 +21,8 @@ class FrenchCatalogTests(unittest.TestCase):
         self.assertEqual(tr("fr", "settings.on"), "OUI")
         self.assertEqual(tr("fr", "settings.idle_never"), "Jamais")
         self.assertEqual(tr("fr", "settings.idle_minutes", minutes="30"), "30 min")
+        self.assertEqual(tr("fr", "settings.show_battery"), "Afficher la batterie")
+        self.assertEqual(tr("fr", "settings.show_clock"), "Afficher l'horloge")
         self.assertEqual(tr("fr", "systems.name_unconfigured", name="x"), "x · non configuré")
 
 

@@ -21,6 +21,8 @@ class GermanCatalogTests(unittest.TestCase):
         self.assertEqual(tr("de", "settings.on"), "AN")
         self.assertEqual(tr("de", "settings.idle_never"), "Nie")
         self.assertEqual(tr("de", "settings.idle_minutes", minutes="30"), "30 min")
+        self.assertEqual(tr("de", "settings.show_battery"), "Batterie anzeigen")
+        self.assertEqual(tr("de", "settings.show_clock"), "Uhr anzeigen")
         self.assertEqual(tr("de", "systems.name_unconfigured", name="x"), "x · nicht konfiguriert")
 
 

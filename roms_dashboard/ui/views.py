@@ -462,10 +462,16 @@ def _draw_keycap(
 
 def _hint_pairs(state: DashboardState) -> list[tuple[str, str]]:
     if state.tab == state_mod.SETTINGS_TAB:
+        if state.settings_dropdown is not None:
+            return [
+                ("Up/Down", state.tr("hint.move")),
+                ("A", state.tr("hint.select")),
+                ("B", state.tr("hint.back")),
+            ]
         return [
+            ("L1/R1", state.tr("hint.view")),
             ("Up/Down", state.tr("hint.move")),
-            ("Left/Right", state.tr("hint.change")),
-            ("A", state.tr("hint.select")),
+            ("A", state.tr("hint.change")),
             ("B", state.tr("hint.back")),
         ]
     hints = [("L1/R1", state.tr("hint.view"))]
@@ -540,14 +546,15 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     _chamfer_fill(canvas, sx + 1, sy + 1, sw - 2, 20, 4, t.panel_deep)
     canvas.fill_rect(sx + 8, sy + 8, 5, 5, accent)
     canvas.draw_text(sx + 16, sy + 4, status, accent, "bold")
-    # The clock chip and the battery chip, from right to left.
+    # The clock chip and the battery chip, from right to left, only when
+    # their settings enable them.
     right = sx - CHIP_GAP
-    if state.clock:
+    if state.settings.show_clock and state.clock:
         clock_x = right - _chip_width(canvas, state.clock)
         if clock_x >= limit:
             _chip(canvas, t, clock_x, 12, state.clock, t.muted)
             right = clock_x - CHIP_GAP
-    if state.battery is not None:
+    if state.settings.show_battery and state.battery is not None:
         battery_x = right - _battery_chip_width(canvas, state.battery)
         if battery_x >= limit:
             _battery_chip(canvas, t, battery_x, 12, state.battery)
@@ -1633,7 +1640,11 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.theme.name,
         state.settings.language,
         state.settings.sync_on_start,
+        state.settings.show_battery,
+        state.settings.show_clock,
         state.settings_row,
+        state.settings_dropdown,
+        state.settings_dropdown_index,
         state.settings_error,
         state.report_status,
         state.report_path,

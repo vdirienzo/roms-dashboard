@@ -88,21 +88,28 @@ class SettingsViewTests(unittest.TestCase):
         self.assertEqual(
             _row_value(state, "idle_timeout"), ("choice", "Never", "text")
         )
+        self.assertEqual(_row_value(state, "show_battery"), ("toggle", "OFF", "muted"))
+        state.settings.show_battery = True
+        self.assertEqual(_row_value(state, "show_battery"), ("toggle", "ON", "green"))
+        self.assertEqual(_row_value(state, "show_clock"), ("toggle", "OFF", "muted"))
+        state.settings.show_clock = True
+        self.assertEqual(_row_value(state, "show_clock"), ("toggle", "ON", "green"))
 
     def test_every_row_is_drawn(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
         canvas = Canvas(640, 480, state.theme.bg)
         texts = [call["text"] for call in drawn(canvas, state)]
-        self.assertEqual(len(SETTINGS_ROWS), 6)
-        self.assertEqual(settings_view.ROW_H, 48)
+        self.assertEqual(len(SETTINGS_ROWS), 8)
+        self.assertEqual(settings_view.ROW_H, 36)
+        self.assertEqual(settings_view.ROW_TOP, 34)
         for row in SETTINGS_ROWS:
             self.assertIn(state.tr(f"settings.{row}"), texts)
 
-    def test_six_rows_and_the_status_line_stay_inside_the_panel(self):
+    def test_eight_rows_and_the_status_line_stay_inside_the_panel(self):
         """The panel spans views.TOP..views.BOTTOM; nothing may cross its border.
 
-        Rows are 48 px from ROW_TOP and the status line is drawn 12 px under
+        Rows are 36 px from ROW_TOP and the status line is drawn 12 px under
         the last one. The glyph metrics of the font give the lowest row each
         text reaches, so a taller string fails here instead of being drawn
         over the border of the panel.
@@ -115,8 +122,8 @@ class SettingsViewTests(unittest.TestCase):
             ]
             return call["y"] + max(extents, default=0)
 
-        self.assertEqual(len(SETTINGS_ROWS), 6)
-        self.assertEqual((settings_view.ROW_H, settings_view.ROW_TOP), (48, 40))
+        self.assertEqual(len(SETTINGS_ROWS), 8)
+        self.assertEqual((settings_view.ROW_H, settings_view.ROW_TOP), (36, 34))
         last_row_top = (
             views.TOP
             + settings_view.ROW_TOP
@@ -213,10 +220,62 @@ class SettingsViewTests(unittest.TestCase):
         first = bytes(canvas.buffer)
         for _ in range(3):
             state.handle_action("down")  # theme row
+        views.render_dashboard(canvas, state)
+        theme_row = bytes(canvas.buffer)
+        state.handle_action("left")
         state.handle_action("right")
+        self.assertEqual(state.settings.theme, "cyberpunk")
+        views.render_dashboard(canvas, state)
+        self.assertEqual(bytes(canvas.buffer), theme_row)
+        state.handle_action("accept")
+        state.handle_action("down")
+        state.handle_action("accept")
         self.assertEqual(state.settings.theme, "matrix")
         views.render_dashboard(canvas, state)
+        self.assertNotEqual(bytes(canvas.buffer), theme_row)
         self.assertNotEqual(bytes(canvas.buffer), first)
+
+    def test_dropdown_renders_the_options_and_moves_the_highlight(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("language")
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "language")
+        canvas = Canvas(640, 480, state.theme.bg)
+        texts = [call["text"] for call in drawn(canvas, state)]
+        for label in ("English", "Español", "Français", "Italiano", "Deutsch"):
+            self.assertIn(label, texts)
+        before = bytes(canvas.buffer)
+        state.handle_action("down")
+        self.assertEqual(state.settings_dropdown_index, 1)
+        views.render_dashboard(canvas, state)
+        self.assertNotEqual(bytes(canvas.buffer), before)
+        state.handle_action("back")
+        views.render_dashboard(canvas, state)
+        texts = [call["text"] for call in drawn(canvas, state)]
+        self.assertNotIn("Deutsch", texts)
+
+    def test_dropdown_fits_inside_the_panel_in_every_theme_and_language(self):
+        for theme in THEME_NAMES:
+            for language in LANGUAGES:
+                state = make_state(settings=Settings(theme=theme, language=language))
+                state.set_tab(SETTINGS_TAB)
+                for row in ("language", "theme", "idle_timeout"):
+                    state.settings_row = SETTINGS_ROWS.index(row)
+                    state.handle_action("accept")
+                    canvas = Canvas(640, 480, state.theme.bg)
+                    calls = drawn_settings(canvas, state)
+                    labels = [
+                        call
+                        for call in calls
+                        if call["y"] > views.TOP
+                        and call["y"] < views.BOTTOM
+                        and call["x"] >= views.MARGIN
+                        and call["x"] <= views.WIDTH - views.MARGIN
+                    ]
+                    self.assertGreater(len(labels), len(SETTINGS_ROWS), f"{theme}/{language}/{row}")
+                    state.handle_action("back")
+                    self.assertIsNone(state.settings_dropdown)
 
     def test_save_error_is_drawn(self):
         state = make_state()

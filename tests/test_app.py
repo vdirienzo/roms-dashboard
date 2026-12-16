@@ -577,7 +577,9 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_run_samples_the_battery_once_within_the_interval(self):
         clock = FakeClock()
-        state = self.make_state(settings=Settings(idle_timeout=0))
+        state = self.make_state(
+            settings=Settings(idle_timeout=0, show_battery=True)
+        )
         backend = TickingBackend(clock, step=9.0, script=[[], [], [], ["quit"]])
         with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
             "roms_dashboard.app.power.read_battery", return_value=Battery(42, True)
@@ -590,7 +592,9 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_run_samples_the_battery_again_after_the_interval(self):
         clock = FakeClock()
-        state = self.make_state(settings=Settings(idle_timeout=0))
+        state = self.make_state(
+            settings=Settings(idle_timeout=0, show_battery=True)
+        )
         backend = TickingBackend(clock, step=30.0, script=[[], ["quit"]])
         with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
             "roms_dashboard.app.power.read_battery", return_value=Battery(7, False)
@@ -602,7 +606,9 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_run_refreshes_the_clock_when_the_minute_changes(self):
         clock = FakeClock()
-        state = self.make_state(settings=Settings(idle_timeout=0))
+        state = self.make_state(
+            settings=Settings(idle_timeout=0, show_clock=True)
+        )
         backend = TickingBackend(clock, step=60.0, script=[[], [], ["quit"]])
         with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
             "roms_dashboard.app.power.read_battery", return_value=None
@@ -612,9 +618,27 @@ class DashboardAppTests(unittest.TestCase):
         self.assertEqual(state.clock, "10:02")  # 10:00, 10:01, 10:02
         self.assertIsNone(state.battery)
 
-    def test_sample_status_marks_the_frame_dirty_only_on_a_change(self):
+    def test_sample_status_does_nothing_while_both_chips_are_hidden(self):
         clock = FakeClock()
         state = self.make_state(settings=Settings(idle_timeout=0))
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
+            "roms_dashboard.app.power.read_battery", return_value=Battery(42, True)
+        ) as read:
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            app.dirty = False
+            app.sample_status(clock.value)
+            self.assertEqual(state.clock, "")
+            self.assertIsNone(state.battery)
+            self.assertFalse(app.dirty)
+            self.assertEqual(read.call_count, 0)
+
+    def test_sample_status_marks_the_frame_dirty_only_on_a_change(self):
+        clock = FakeClock()
+        state = self.make_state(
+            settings=Settings(
+                idle_timeout=0, show_battery=True, show_clock=True
+            )
+        )
         with mock.patch("roms_dashboard.app.time", FakeTime(clock)), mock.patch(
             "roms_dashboard.app.power.read_battery", return_value=Battery(42, True)
         ) as read:
@@ -681,7 +705,9 @@ class SettingsAppTests(unittest.TestCase):
                 app.handle_action("next_view")
             for _ in range(3):
                 app.handle_action("down")  # theme row
-            app.handle_action("right")  # matrix
+            app.handle_action("accept")  # open theme dropdown
+            app.handle_action("down")
+            app.handle_action("accept")  # matrix
             app.handle_action("back")  # leaves to the tab we came from and saves
             self.assertEqual(state.tab, TAB_PROFILE)
             self.assertEqual(load_settings(path), Settings(theme="matrix"))
@@ -867,12 +893,16 @@ class SettingsAppTests(unittest.TestCase):
         for _ in range(3):
             app.handle_action("down")  # theme row
         state.anim_started = None
-        app.handle_action("right")  # matrix
+        app.handle_action("accept")  # open theme dropdown
+        app.handle_action("down")
+        app.handle_action("accept")  # matrix
         self.assertEqual(state.settings.theme, "matrix")
         self.assertIsNotNone(state.anim_started)
         app.handle_action("up")  # language row
         state.anim_started = None
-        app.handle_action("right")  # es
+        app.handle_action("accept")  # open language dropdown
+        app.handle_action("down")
+        app.handle_action("accept")  # es
         self.assertEqual(state.settings.language, "es")
         self.assertIsNone(state.anim_started)
         app.handle_action("down")  # moving a row does not animate either

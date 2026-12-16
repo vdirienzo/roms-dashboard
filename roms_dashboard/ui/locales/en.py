@@ -124,6 +124,8 @@ STRINGS = {
     "settings.idle_timeout": "Idle exit",
     "settings.idle_never": "Never",
     "settings.idle_minutes": "{minutes} min",
+    "settings.show_battery": "Show battery",
+    "settings.show_clock": "Show clock",
     # Text report and Profile view
     "report.title": "ROMs Dashboard report",
     "report.generated": "Generated: {stamp}",

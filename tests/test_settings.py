@@ -27,8 +27,10 @@ class SettingsDefaultsTests(unittest.TestCase):
         self.assertEqual(s.theme, "cyberpunk")
         self.assertTrue(s.sync_on_start)
         self.assertEqual(s.idle_timeout, 300)
+        self.assertFalse(s.show_battery)
+        self.assertFalse(s.show_clock)
         self.assertEqual(IDLE_TIMEOUTS, (0, 60, 300, 600, 1800))
-        self.assertEqual(SETTINGS_VERSION, 2)
+        self.assertEqual(SETTINGS_VERSION, 3)
         self.assertEqual(LANGUAGES, ("en", "es", "fr", "it", "de"))
         self.assertEqual(DEFAULT_LANGUAGE, "en")
         self.assertEqual(
@@ -125,6 +127,57 @@ class LoadSettingsTests(unittest.TestCase):
                 )
                 self.assertEqual(load_settings(path).idle_timeout, 300, repr(value))
 
+    def test_show_battery_and_show_clock_load_real_booleans(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            for value in (True, False):
+                Path(path).write_text(
+                    json.dumps({"show_battery": value, "show_clock": value}),
+                    encoding="utf-8",
+                )
+                s = load_settings(path)
+                self.assertIs(s.show_battery, value)
+                self.assertIs(s.show_clock, value)
+
+    def test_invalid_show_battery_and_show_clock_fall_back_to_false(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            for value in (None, "true", "false", 1, 0, 1.0, [], {}):
+                Path(path).write_text(
+                    json.dumps({"show_battery": value, "show_clock": value}),
+                    encoding="utf-8",
+                )
+                s = load_settings(path)
+                self.assertIs(s.show_battery, False, repr(value))
+                self.assertIs(s.show_clock, False, repr(value))
+
+    def test_old_version_file_loads_existing_fields_and_defaults_new_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            Path(path).write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "language": "es",
+                        "theme": "matrix",
+                        "sync_on_start": False,
+                        "idle_timeout": 600,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_settings(path),
+                Settings(
+                    language="es",
+                    theme="matrix",
+                    sync_on_start=False,
+                    idle_timeout=600,
+                    show_battery=False,
+                    show_clock=False,
+                ),
+            )
+
 
 class SaveSettingsTests(unittest.TestCase):
     def test_round_trip(self):
@@ -142,12 +195,30 @@ class SaveSettingsTests(unittest.TestCase):
                     "theme": "synthwave",
                     "sync_on_start": False,
                     "idle_timeout": 300,
+                    "show_battery": False,
+                    "show_clock": False,
                 },
             )
             self.assertEqual(
                 load_settings(path),
                 Settings(language="fr", theme="synthwave", sync_on_start=False),
             )
+
+    def test_show_battery_and_show_clock_round_trip(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            for battery in (False, True):
+                for clock in (False, True):
+                    save_settings(
+                        path, Settings(show_battery=battery, show_clock=clock)
+                    )
+                    data = json.loads(Path(path).read_text(encoding="utf-8"))
+                    self.assertEqual(data["version"], 3)
+                    self.assertIs(data["show_battery"], battery)
+                    self.assertIs(data["show_clock"], clock)
+                    loaded = load_settings(path)
+                    self.assertIs(loaded.show_battery, battery)
+                    self.assertIs(loaded.show_clock, clock)
 
     def test_every_idle_timeout_round_trips(self):
         with tempfile.TemporaryDirectory() as td:

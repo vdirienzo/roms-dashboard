@@ -96,6 +96,9 @@ ALLOWED_LITERALS = {
     "sync_on_start",
     "force_sync",
     "language",
+    "theme",
+    "show_battery",
+    "show_clock",
     "export_report",
     "idle_timeout",
     # The values of state.report_status (settings_view): compared, never drawn.
@@ -360,7 +363,12 @@ class ViewsTests(unittest.TestCase):
         # The settings tab is the last one; it shows four hints and no Exit.
         self.assertEqual(state_mod.TABS[-1], "settings")
         self.assertEqual(
-            hints["settings"], "Up/Down Move   Left/Right Change   A Select   B Back"
+            hints["settings"], "L1/R1 View   Up/Down Move   A Change   B Back"
+        )
+        state.settings_row = state_mod.SETTINGS_ROWS.index("language")
+        state.handle_action("accept")
+        self.assertEqual(
+            views.view_hints(state), "Up/Down Move   A Select   B Back"
         )
         for hint in hints.values():
             self.assertNotIn("L2/R2", hint)
@@ -630,12 +638,17 @@ class ViewsTests(unittest.TestCase):
         state = DashboardState(rich_snapshot())
         state.set_tab(state_mod.TAB_OVERVIEW)
         canvas = Canvas(640, 480, state.theme.bg)
-        # By default the header has the console chip and the status chip only.
-        self.assertEqual(len(header_chips(canvas, state)), 2)
-        self.assertNotIn("87%", [call["text"] for call in drawn(canvas, state)])
-
+        # By default the header has the console chip and the status chip only,
+        # even if the app already sampled a battery and a clock.
         state.battery = power.Battery(87, False)
         state.clock = "14:33"
+        calls = drawn(canvas, state)
+        self.assertEqual(len(header_chips(canvas, state)), 2)
+        self.assertNotIn("87%", [call["text"] for call in calls])
+        self.assertNotIn("14:33", [call["text"] for call in calls])
+
+        state.settings.show_battery = True
+        state.settings.show_clock = True
         calls = drawn(canvas, state)
         self.assertEqual(len(header_chips(canvas, state)), 4)
         for text in ("87%", "14:33"):
@@ -658,7 +671,10 @@ class ViewsTests(unittest.TestCase):
         for language in LANGUAGES:
             for variant in ("progress", "scanning", "error", "duration", "no_data"):
                 state = DashboardState(
-                    rich_snapshot(), settings=Settings(language=language)
+                    rich_snapshot(),
+                    settings=Settings(
+                        language=language, show_battery=True, show_clock=True
+                    ),
                 )
                 state.set_tab(state_mod.TAB_OVERVIEW)
                 state.battery = power.Battery(100, False)
@@ -683,7 +699,9 @@ class ViewsTests(unittest.TestCase):
         # dropped instead of covering the console chip. The width of the text
         # is swept around the room of the clock chip and of the battery chip,
         # and far beyond it.
-        state = DashboardState(rich_snapshot())
+        state = DashboardState(
+            rich_snapshot(), settings=Settings(show_battery=True, show_clock=True)
+        )
         state.set_tab(state_mod.TAB_OVERVIEW)
         state.battery = power.Battery(100, False)
         state.clock = "14:33"
@@ -711,7 +729,9 @@ class ViewsTests(unittest.TestCase):
             self.assert_chips_are_separated(boxes, f"status +{extra}")
 
     def test_battery_and_clock_changes_reach_the_frame(self):
-        state = DashboardState(rich_snapshot())
+        state = DashboardState(
+            rich_snapshot(), settings=Settings(show_battery=True, show_clock=True)
+        )
         state.set_tab(state_mod.TAB_OVERVIEW)
         state.battery = power.Battery(87, False)
         state.clock = "14:33"
@@ -735,7 +755,7 @@ class ViewsTests(unittest.TestCase):
         self.assertEqual(bytes(canvas.buffer), first)
 
     def test_battery_chip_color(self):
-        state = DashboardState(rich_snapshot())
+        state = DashboardState(rich_snapshot(), settings=Settings(show_battery=True))
         state.set_tab(state_mod.TAB_OVERVIEW)
         t = state.theme
         canvas = Canvas(640, 480, t.bg)

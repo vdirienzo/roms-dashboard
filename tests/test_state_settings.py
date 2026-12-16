@@ -79,6 +79,10 @@ class SettingsStateTests(unittest.TestCase):
         self.assertEqual(state.tab_title(TAB_HEALTH), "Health")
         self.assertEqual(state.tab_title(SETTINGS_TAB), "Settings")
         self.assertEqual(state.settings_row, 0)
+        self.assertFalse(state.settings.show_battery)
+        self.assertFalse(state.settings.show_clock)
+        self.assertIsNone(state.settings_dropdown)
+        self.assertEqual(state.settings_dropdown_index, 0)
         self.assertFalse(state.pending_sync)
         self.assertFalse(state.pending_report)
         self.assertEqual(state.report_status, "")
@@ -134,11 +138,12 @@ class SettingsStateTests(unittest.TestCase):
         state.handle_action("right")
         self.assertEqual(state.tab, TAB_SYSTEMS)
         state.set_tab(SETTINGS_TAB)
-        state.handle_action("right")  # row 0: ON already, nothing changes
+        state.handle_action("right")
         self.assertEqual(state.tab, SETTINGS_TAB)
         self.assertIsNone(state.settings_to_save())
-        state.handle_action("left")  # row 0: OFF
-        self.assertFalse(state.settings.sync_on_start)
+        state.handle_action("left")
+        self.assertTrue(state.settings.sync_on_start)
+        self.assertIsNone(state.settings_to_save())
         self.assertEqual(state.tab, SETTINGS_TAB)
 
     def test_row_index_is_clamped(self):
@@ -146,10 +151,10 @@ class SettingsStateTests(unittest.TestCase):
         state.set_tab(SETTINGS_TAB)
         state.handle_action("up")
         self.assertEqual(state.settings_row, 0)
-        for _ in range(10):
+        for _ in range(12):
             state.handle_action("down")
         self.assertEqual(state.settings_row, len(SETTINGS_ROWS) - 1)
-        self.assertEqual(len(SETTINGS_ROWS), 6)
+        self.assertEqual(len(SETTINGS_ROWS), 8)
         self.assertEqual(
             SETTINGS_ROWS,
             (
@@ -157,6 +162,8 @@ class SettingsStateTests(unittest.TestCase):
                 "force_sync",
                 "language",
                 "theme",
+                "show_battery",
+                "show_clock",
                 "export_report",
                 "idle_timeout",
             ),
@@ -175,75 +182,110 @@ class SettingsStateTests(unittest.TestCase):
         self.assertFalse(state.settings_dirty)
         self.assertIsNone(state.settings_to_save())
         state.handle_action("right")
+        state.handle_action("left")
         self.assertFalse(state.settings_dirty)
 
-    def test_language_row_cycles_and_wraps(self):
+    def test_show_battery_and_show_clock_default_off_and_toggle_with_accept(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
-        state.handle_action("down")
-        state.handle_action("down")
-        self.assertEqual(SETTINGS_ROWS[state.settings_row], "language")
-        seen = [state.settings.language]
-        for _ in range(len(LANGUAGES) - 1):
-            state.handle_action("right")
-            seen.append(state.settings.language)
-        self.assertEqual(seen, list(LANGUAGES))
+        for row_name in ("show_battery", "show_clock"):
+            state.settings_row = SETTINGS_ROWS.index(row_name)
+            self.assertFalse(getattr(state.settings, row_name))
+            state.handle_action("accept")
+            self.assertTrue(getattr(state.settings, row_name))
+            self.assertTrue(state.settings_dirty)
+            state.handle_action("accept")
+            self.assertFalse(getattr(state.settings, row_name))
+            self.assertFalse(state.settings_dirty)
+
+    def test_language_dropdown_opens_chooses_with_arrows_and_accepts_with_a(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("language")
         state.handle_action("right")
-        self.assertEqual(state.settings.language, "en")
         state.handle_action("left")
+        self.assertIsNone(state.settings_dropdown)
+        self.assertEqual(state.settings.language, "en")
+        self.assertIsNone(state.settings_to_save())
+
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "language")
+        self.assertEqual(state.settings_dropdown_index, 0)
+        options = state.settings_dropdown_options()
+        self.assertEqual([value for value, _ in options], list(LANGUAGES))
+        self.assertEqual([label for _, label in options][:2], ["English", "Español"])
+
+        state.handle_action("down")
+        self.assertEqual(state.settings_dropdown_index, 1)
+        self.assertEqual(state.settings.language, "en")  # not applied yet
+        state.handle_action("up")
+        state.handle_action("up")  # wraps to the last language
+        self.assertEqual(state.settings_dropdown_index, len(LANGUAGES) - 1)
+        state.handle_action("accept")
+        self.assertIsNone(state.settings_dropdown)
         self.assertEqual(state.settings.language, "de")
         self.assertEqual(state.settings_to_save(), Settings(language="de"))
 
-    def test_theme_row_cycles_and_wraps(self):
+    def test_dropdown_can_be_cancelled_with_back(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
-        for _ in range(3):
-            state.handle_action("down")
-        self.assertEqual(SETTINGS_ROWS[state.settings_row], "theme")
-        seen = [state.settings.theme]
-        for _ in range(len(THEME_NAMES) - 1):
-            state.handle_action("accept")
-            seen.append(state.settings.theme)
-        self.assertEqual(seen, list(THEME_NAMES))
-        self.assertIs(state.theme, THEMES["game_boy"])
+        state.settings_row = SETTINGS_ROWS.index("theme")
         state.handle_action("accept")
+        state.handle_action("down")
+        self.assertEqual(state.settings_dropdown, "theme")
+        state.handle_action("back")
+        self.assertIsNone(state.settings_dropdown)
         self.assertEqual(state.settings.theme, "cyberpunk")
+        self.assertIsNone(state.settings_to_save())
+        self.assertEqual(state.tab, SETTINGS_TAB)
 
-    def test_idle_timeout_row_cycles_and_wraps(self):
+    def test_theme_dropdown_opens_at_current_value_and_applies(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
-        for _ in range(len(SETTINGS_ROWS) - 1):
-            state.handle_action("down")
-        self.assertEqual(SETTINGS_ROWS[state.settings_row], "idle_timeout")
-        self.assertEqual(state.settings.idle_timeout, 300)
-        self.assertIsNone(state.settings_to_save())
+        state.settings_row = SETTINGS_ROWS.index("theme")
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "theme")
+        self.assertEqual(
+            [label for _, label in state.settings_dropdown_options()],
+            ["Cyberpunk", "Matrix", "Amber CRT", "Synthwave", "Game Boy"],
+        )
+        state.handle_action("down")
+        state.handle_action("accept")
+        self.assertEqual(state.settings.theme, "matrix")
+        self.assertIs(state.theme, THEMES["matrix"])
+        self.assertIsNone(state.settings_dropdown)
+        self.assertEqual(state.settings_to_save(), Settings(theme="matrix"))
 
-        seen = [state.settings.idle_timeout]
-        for _ in range(len(IDLE_TIMEOUTS) - 1):
-            state.handle_action("right")
-            seen.append(state.settings.idle_timeout)
-        self.assertEqual(seen, [300, 600, 1800, 0, 60])
-        self.assertTrue(state.settings_dirty)
-        state.handle_action("right")
-        self.assertEqual(state.settings.idle_timeout, 300)  # wraps at the end
-        self.assertFalse(state.settings_dirty)
+    def test_idle_timeout_dropdown_opens_at_current_value_and_applies(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("idle_timeout")
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "idle_timeout")
+        options = state.settings_dropdown_options()
+        self.assertEqual([value for value, _ in options], list(IDLE_TIMEOUTS))
+        self.assertEqual([label for _, label in options], ["Never", "1 min", "5 min", "10 min", "30 min"])
+        self.assertEqual(state.settings_dropdown_index, 2)  # 5 min
+        state.handle_action("down")
+        state.handle_action("accept")
+        self.assertEqual(state.settings.idle_timeout, 600)
+        self.assertIsNone(state.settings_dropdown)
+        self.assertEqual(state.settings_to_save(), Settings(idle_timeout=600))
 
-        seen = [state.settings.idle_timeout]
-        for _ in range(len(IDLE_TIMEOUTS) - 1):
-            state.handle_action("left")
-            seen.append(state.settings.idle_timeout)
-        self.assertEqual(seen, [300, 60, 0, 1800, 600])
-        state.handle_action("left")
-        self.assertEqual(state.settings.idle_timeout, 300)  # wraps at the start
-        self.assertFalse(state.settings_dirty)
-
-        # Accept cycles forward like the other choice rows.
-        seen = [state.settings.idle_timeout]
-        for _ in range(len(IDLE_TIMEOUTS) - 1):
-            state.handle_action("accept")
-            seen.append(state.settings.idle_timeout)
-        self.assertEqual(seen, [300, 600, 1800, 0, 60])
-        self.assertEqual(state.settings_to_save(), Settings(idle_timeout=60))
+    def test_dropdown_closes_when_leaving_the_settings_tab(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("language")
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "language")
+        state.handle_action("next_view")
+        self.assertEqual(state.tab, 0)
+        self.assertIsNone(state.settings_dropdown)
+        state.set_tab(SETTINGS_TAB)
+        state.handle_action("accept")
+        state.handle_action("prev_view")
+        self.assertEqual(state.tab, TAB_PROFILE)
+        self.assertIsNone(state.settings_dropdown)
 
     def test_force_sync_row(self):
         state = make_state()

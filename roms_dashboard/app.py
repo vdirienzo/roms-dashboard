@@ -179,9 +179,13 @@ class DashboardApp:
             logger(message)
 
     def sample_status(self, now: float) -> None:
-        """Refresh the header chips: the clock on every call, the battery
-        at most every BATTERY_INTERVAL seconds (the first call reads it)."""
-        if (
+        """Refresh the enabled header chips.
+
+        The clock is refreshed on every call when Show clock is on; the
+        battery is read at most every BATTERY_INTERVAL seconds (the first
+        call reads it) when Show battery is on. Hidden chips are not sampled.
+        """
+        if self.state.settings.show_battery and (
             self._battery_read_at is None
             or now - self._battery_read_at >= BATTERY_INTERVAL
         ):
@@ -190,10 +194,11 @@ class DashboardApp:
             if battery != self.state.battery:
                 self.state.battery = battery
                 self.dirty = True
-        clock = time.strftime("%H:%M")
-        if clock != self.state.clock:
-            self.state.clock = clock
-            self.dirty = True
+        if self.state.settings.show_clock:
+            clock = time.strftime("%H:%M")
+            if clock != self.state.clock:
+                self.state.clock = clock
+                self.dirty = True
 
     def _check_idle_exit(self, now: float) -> None:
         """Leave the app after the configured time without input.
@@ -263,7 +268,10 @@ class DashboardApp:
             f" scrape={self.state.scrape_filter}"
             f" lang={self.state.settings.language} theme={self.state.settings.theme}"
             f" row={self.state.settings_row}"
+            f" dropdown={self.state.settings_dropdown}"
             f" sync_on_start={self.state.settings.sync_on_start}"
+            f" show_battery={self.state.settings.show_battery}"
+            f" show_clock={self.state.settings.show_clock}"
             f" report={self.state.report_status}"
         )
         self.dirty = True

@@ -43,22 +43,25 @@ about it. It is launched from **EmulationStation → Tools** with the gamepad.
 The interface is 640×480. The images below were rendered by the app itself
 with `python3 main.py --demo --preview <dir> --theme <theme> --no-settings`,
 so they show the same pixels the console draws, with demo data instead of a
-real ROM library.
+real ROM library. The battery and clock chips are off by default and therefore
+do not appear in these captures; the last three images show the Settings
+Theme dropdown opened from the same demo state.
 
 | | | |
 |---|---|---|
 | <a href="docs/screenshots/overview-cyberpunk.png"><img src="docs/screenshots/overview-cyberpunk.png" width="300" alt="Overview view in the Cyberpunk theme"></a><br>**Overview · Cyberpunk** | <a href="docs/screenshots/overview-matrix.png"><img src="docs/screenshots/overview-matrix.png" width="300" alt="Overview view in the Matrix theme"></a><br>**Overview · Matrix** | <a href="docs/screenshots/overview-amber-crt.png"><img src="docs/screenshots/overview-amber-crt.png" width="300" alt="Overview view in the Amber CRT theme"></a><br>**Overview · Amber CRT** |
 | <a href="docs/screenshots/overview-synthwave.png"><img src="docs/screenshots/overview-synthwave.png" width="300" alt="Overview view in the Synthwave theme"></a><br>**Overview · Synthwave** | <a href="docs/screenshots/overview-game-boy.png"><img src="docs/screenshots/overview-game-boy.png" width="300" alt="Overview view in the Game Boy theme"></a><br>**Overview · Game Boy** | <a href="docs/screenshots/settings-cyberpunk.png"><img src="docs/screenshots/settings-cyberpunk.png" width="300" alt="Settings view in the Cyberpunk theme"></a><br>**Settings · Cyberpunk** |
 | <a href="docs/screenshots/systems-synthwave.png"><img src="docs/screenshots/systems-synthwave.png" width="300" alt="Systems view in the Synthwave theme"></a><br>**Systems · Synthwave** | <a href="docs/screenshots/storage-amber-crt.png"><img src="docs/screenshots/storage-amber-crt.png" width="300" alt="Storage view in the Amber CRT theme"></a><br>**Storage · Amber CRT** | <a href="docs/screenshots/scraping-matrix.png"><img src="docs/screenshots/scraping-matrix.png" width="300" alt="Scraping view in the Matrix theme"></a><br>**Scraping · Matrix** |
+| <a href="docs/screenshots/settings-dropdown-cyberpunk.png"><img src="docs/screenshots/settings-dropdown-cyberpunk.png" width="300" alt="Settings Theme dropdown in the Cyberpunk theme"></a><br>**Dropdown · Cyberpunk** | <a href="docs/screenshots/settings-dropdown-matrix.png"><img src="docs/screenshots/settings-dropdown-matrix.png" width="300" alt="Settings Theme dropdown in the Matrix theme"></a><br>**Dropdown · Matrix** | <a href="docs/screenshots/settings-dropdown-synthwave.png"><img src="docs/screenshots/settings-dropdown-synthwave.png" width="300" alt="Settings Theme dropdown in the Synthwave theme"></a><br>**Dropdown · Synthwave** |
 
 ## Features
 
 ### Seven views
 
 L1 / R1 switch between seven views and the selection wraps around; left / right
-do the same on every view except Settings, where they change the value of the
-selected row. The footer shows the keys available in the current view and the
-view number (`1/7` … `7/7`).
+do the same on every view except Settings, where values are changed through
+the dropdown or toggle opened with **A**. The footer shows the keys available
+in the current view and the view number (`1/7` … `7/7`).
 
 | View | What it answers |
 |---|---|
@@ -68,7 +71,7 @@ view number (`1/7` … `7/7`).
 | **Scraping** | What is missing from the metadata? |
 | **Health** | What is wrong with the library: unlisted ROMs, ghost entries, missing images and descriptions, duplicates, low free space, folders that are not configured systems, scanner warnings? |
 | **Profile** | What does the metadata say about the library: genres, release decades, how much has been played and which games the most? |
-| **Settings** | Should the app scan at start, can I force a scan now, which language and which theme, export a report, when should it exit by itself? |
+| **Settings** | Should the app scan at start, can I force a scan now, which language and theme, show the battery and clock chips, export a report, when should it exit by itself? |
 
 #### Overview
 
@@ -128,7 +131,7 @@ view number (`1/7` … `7/7`).
 
 #### Settings
 
-The seventh tab is titled Settings. It has six rows:
+The seventh tab is titled Settings. It has eight rows:
 
 | Row | Values | Default |
 |---|---|---|
@@ -136,16 +139,19 @@ The seventh tab is titled Settings. It has six rows:
 | Force sync | `SYNC NOW`, `SCANNING` while a scan runs, `N/A` in `--demo` | — |
 | Language | English, Español, Français, Italiano, Deutsch | English |
 | Theme | Cyberpunk, Matrix, Amber CRT, Synthwave, Game Boy | Cyberpunk |
+| Show battery | `ON` / `OFF` | OFF |
+| Show clock | `ON` / `OFF` | OFF |
 | Export report | `EXPORT` | — |
 | Idle exit | `Never`, `1 min`, `5 min`, `10 min`, `30 min` | 5 min |
 
-Up / down move between the rows (they stop at the first and the last one).
-Left / right change the value of the selected row: Sync on start goes OFF /
-ON, Language, Theme and Idle exit cycle and wrap around, and Force sync and
-Export report ignore them. **A** toggles Sync on start, starts Force sync,
-exports the report, and selects the next value on the Language, Theme and Idle
-exit rows. **B** returns to the view you came from. L1 / R1 and Start / Select
-work here as in every view.
+Up / down move between the rows (they stop at the first and the last one) and
+left / right do nothing on the rows themselves. **A** toggles Sync on start,
+Show battery and Show clock, starts Force sync, exports the report, and opens
+a dropdown for Language, Theme and Idle exit. In the dropdown, up / down move
+the highlight and wrap around, **A** applies the highlighted value and closes
+it, and **B** closes it without changing anything. **B** outside a dropdown
+returns to the view you came from; L1 / R1 and Start / Select work here as in
+every view.
 
 **Export report** writes `report.txt` next to `settings.json`, in the language
 of the interface, and the line under the rows shows `Report saved: report.txt`
@@ -164,7 +170,8 @@ window shows `Could not save settings` in red and tries again the next time.
   scan took, `SCAN ERROR` or `NO DATA`.
 - A clock chip (`HH:MM`) and, when the console exposes a battery, a battery
   chip (icon and percentage; green while charging, red at 15 % or less, amber
-  at 30 % or less) sit to the left of the status chip.
+  at 30 % or less) sit to the left of the status chip. Both are off by
+  default: enable Show clock and Show battery in Settings to draw them.
 - Bars and the donut grow with an eased, staggered animation when the app
   starts, when the view changes, when the sort or a filter changes and when
   new data arrives. Moving the selection only refreshes the detail panel; it
@@ -186,8 +193,10 @@ window shows `Could not save settings` in red and tries again the next time.
 | Sort | X | X | Systems |
 | Filter | Y | Y | Systems, Scraping |
 | Move row | D-pad up / down, stick up / down | ↑ / ↓ | Settings |
-| Change value | D-pad left / right, stick left / right | ← / → | Settings |
-| Toggle or activate | A | Enter or Space | Settings |
+| Toggle, run or open dropdown | A | Enter or Space | Settings |
+| Move in dropdown | D-pad up / down, stick up / down | ↑ / ↓ | Settings dropdown |
+| Confirm dropdown | A | Enter or Space | Settings dropdown |
+| Cancel dropdown | B | Backspace | Settings dropdown |
 | Leave Settings (saves) | B, L1 / R1 | Backspace, PageUp / PageDown | Settings |
 | Exit to EmulationStation | Start or Select | Esc or Q | all views |
 
@@ -198,7 +207,8 @@ selection by one page (12 rows on Systems and Health, 9 on Storage and
 Scraping) and stop at the first and the last row. The footer keycaps show no
 L2/R2 hint (there is no room for it), so it is documented here only: they list
 L1/R1, Up/Down where there is a list, X and Y where they are bound and
-Start/Select; in Settings they are Up/Down, Left/Right, A and B.
+Start/Select; in Settings they are L1/R1, Up/Down, A and B, and with a
+dropdown open Up/Down, A and B.
 
 ### How input is handled
 
@@ -418,18 +428,20 @@ Everything is read-only against the console's local sources:
 
 ## Settings, languages and themes
 
-The seventh tab (Settings) has six rows. Four of them are settings and are
+The seventh tab (Settings) has eight rows. Six of them are settings and are
 stored in `settings.json` next to the app
 (`/userdata/system/tools/roms-dashboard/settings.json` on the console);
 `--settings FILE` or `ROM_DASHBOARD_SETTINGS` point somewhere else, and
 `--no-settings` neither reads nor writes the file. The file carries
-`"version": 2`.
+`"version": 3`.
 
 | Setting | Values | Default |
 |---|---|---|
 | Sync on start | ON, OFF | ON |
 | Language | `en`, `es`, `fr`, `it`, `de` | `en` (English) |
 | Theme | `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy` | `cyberpunk` (Cyberpunk) |
+| Show battery | ON, OFF | OFF |
+| Show clock | ON, OFF | OFF |
 | Idle exit | `0` (never), `60`, `300`, `600`, `1800` seconds: Never, 1, 5, 10, 30 min | `300` (5 min) |
 
 - **When they are saved.** Leaving the tab (B, L1 or R1) and exiting the app
@@ -449,12 +461,16 @@ stored in `settings.json` next to the app
   running, and a finished scan restarts the timer, so the result of a long
   scan stays on screen for a full period. It is off in `--demo` and when
   `ROM_DASHBOARD_NO_QUIT` is set.
-- **Export report** (the fifth row, not stored) writes `report.txt` in the
-  folder of the settings file (with `--no-settings`, next to the default
-  settings path), in the language of the interface, and shows the result under
-  the rows.
+- **Show battery** and **Show clock** control the two optional header chips.
+  Both are off by default, and a file without these fields also loads them as
+  OFF. While Show battery is off the app does not read
+  `/sys/class/power_supply`; while Show clock is off it does not sample the
+  clock.
+- **Export report** (not stored) writes `report.txt` in the folder of the
+  settings file (with `--no-settings`, next to the default settings path), in
+  the language of the interface, and shows the result under the rows.
 - **Language** changes every label and the number format. Each catalog holds
-  126 keys. `--scan-only` keeps printing English. Language and theme names are
+  128 keys. `--scan-only` keeps printing English. Language and theme names are
   shown in their own language and are not translated.
 - **Theme** recolors the whole interface; bars and the donut animate in every
   theme.
@@ -494,10 +510,11 @@ previews and the tests possible.
 - The static layer (background, header, tabs, panels, text, empty bars) is
   cached under a key built from what can change it: the view, the selection,
   the sort and filters, the snapshot, the scan progress and the change
-  summary, the status, the theme and the language, the settings (row, messages,
-  idle exit), the battery and the clock. During an animation only the bar
-  fills and the donut are redrawn on top of that cached layer, which keeps the
-  animation cheap on the console's CPU.
+  summary, the status, the theme and the language, the settings (row, open
+  dropdown and its highlight, messages, idle exit, chip visibility), the
+  battery and the clock. During an animation only the bar fills and the donut
+  are redrawn on top of that cached layer, which keeps the animation cheap on
+  the console's CPU.
 - Each bar grows with an ease-out curve over 520 ms, with staggered delays;
   the whole animation window is 900 ms.
 - The buffer is scaled to the window, so it fills the screen in fullscreen.
@@ -508,8 +525,9 @@ previews and the tests possible.
   timeout of 16 ms while animating, 50 ms while scanning and 120 ms when idle.
 - The scan runs in a daemon thread; the loop reads its progress, checks it
   after every batch of input and swaps the snapshot in when it is ready.
-- The clock is refreshed on every frame and the battery is read at most every
-  30 seconds; each one redraws the header only when its value changed.
+- The clock is refreshed on every frame when Show clock is on, and the
+  battery is read at most every 30 seconds when Show battery is on; each one
+  redraws the header only when its value changed.
 - With **Idle exit** on, the app saves the settings and leaves after the
   configured time without input; a running scan postpones the exit and a
   finished scan restarts the timer.
@@ -784,7 +802,7 @@ python3 main.py --scan-only --report /tmp/roms-report.txt --root /path/roms --es
 | `--scan-only` | Scan without UI and print a summary. Writes the cache unless `--no-cache` or `--demo`. |
 | `--json` | With `--scan-only`, print the snapshot as JSON instead of the summary. |
 | `--report FILE` | With `--scan-only` only (without it the option is rejected), write the text report, in English, to `FILE` and print `Report: FILE` (to stderr with `--json`, so stdout stays pure JSON). The file is written atomically. |
-| `--preview DIR` | Render the seven views as `tab0.ppm` … `tab6.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). It uses the saved theme and language, unless `--theme` or `--lang` override them, and shows the same clock and battery chips as the console. |
+| `--preview DIR` | Render the seven views as `tab0.ppm` … `tab6.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). It uses the saved theme, language and header-chip visibility, unless `--theme` or `--lang` override them; the clock and battery chips appear only when Show clock / Show battery are enabled. |
 
 The exit code is 0 on success, 1 when the SDL2 UI cannot be opened and 1
 when `--report` cannot be written. Warnings are printed to stderr.
@@ -805,7 +823,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-381 tests, standard library only, a few seconds. They cover the counting rules
+391 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings,
 duplicates, name lists and their caps, genres, years, play statistics, scan
 progress and duration), the snapshot JSON and the atomic cache (schema
@@ -813,12 +831,14 @@ version 2 and the rejection of another version), totals, filters and sorting,
 the change summary, the findings and the Profile aggregations, the text
 report, the battery reading, the canvas primitives, number formatting in the
 five languages, the glyphs of the embedded font, the settings model (version
-2, idle exit) and its atomic write, the five themes and their contrast, the
-126 keys of the five catalogs, the navigation state (seven tabs, sort, filter,
-paging) and the six settings rows, the rendering of every view in every theme
-and language (including empty and scanning states and the animation), the
-Health and Profile views, the app loop with a fake backend (progress, change
-summary, battery and clock, idle exit, report export), the command-line
+3, idle exit, Show battery and Show clock) and its atomic write, the five
+themes and their contrast, the 128 keys of the five catalogs, the navigation
+state (seven tabs, sort, filter, paging), the eight settings rows and the
+dropdown (open, arrows, A confirm, B cancel), the rendering of every view in
+every theme and language (including empty and scanning states and the
+animation), the Health and Profile views, the app loop with a fake backend
+(progress, change summary, visible battery and clock, idle exit, report
+export), the command-line
 options, the input mappings of every profile (including X, Y, L2 and R2) and
 an SDL2 smoke test with the dummy video driver (skipped when `libSDL2` is not
 installed).
@@ -837,9 +857,9 @@ installed).
 | The entry does not appear in Tools | EmulationStation was not restarted, or the `.sh` system is elsewhere | Restart EmulationStation; check the path the installer logged as `menu location`. |
 | A system shows «not configured» | The folder is not in `es_systems.cfg` | Expected for extra folders; it is still counted with heuristics. |
 | Settings are not kept | The file cannot be written, or `--no-settings`, `--theme` or `--lang` were used | Look for `Could not save settings` in the Settings tab; run without `--no-settings`; note that `--theme` and `--lang` are never saved. |
-| A language or theme does not change | The value was not changed in the Settings tab, or the tab was not left | Change it in the seventh tab and leave the tab with B: the file is written when the tab is left and when the app exits. |
+| A language or theme does not change | The value was not changed in the Settings tab, or the tab was not left | In the seventh tab move to the row, press A, choose with up/down, press A to confirm and leave the tab with B: the file is written when the tab is left and when the app exits. |
 | The app exits by itself after a few minutes | Idle exit is on (5 min by default) | Change Idle exit in the Settings tab (Never, 1, 5, 10 or 30 min). It is off in `--demo` and with `ROM_DASHBOARD_NO_QUIT=1`, and a running scan postpones it. |
-| No battery chip in the header | There is no entry whose name contains `bat` under `/sys/class/power_supply`, or its `capacity` cannot be read as a number | Expected when the device exposes no battery; the clock chip stays. |
+| No battery or clock chip in the header | Show battery / Show clock are off (both are off by default); for the battery, there may be no entry whose name contains `bat` under `/sys/class/power_supply` or its `capacity` cannot be read as a number | Enable Show battery or Show clock in Settings. Without a battery the battery chip stays hidden even when enabled. |
 
 ## Project structure
 
@@ -900,10 +920,9 @@ library is read-only). To hand the job to an agent, say something like:
 Validated on a real RG40XX-H with KNULLI:
 
 - Scan time of about 13 s for roughly 15,000 ROMs, and creation of the cache.
-- Fullscreen rendering with SDL2 on the Mali GPU, and framebuffer capture
-  with `fbgrab` (`assets/roms-dashboard.png` shows 15,295 ROMs across 62
-  systems; that capture predates the settings window, the themes and the
-  languages).
+- Fullscreen rendering with SDL2 on the Mali GPU. `assets/roms-dashboard.png`
+  is now the rendered Overview preview in the Cyberpunk theme, matching the
+  current interface (earlier it was a framebuffer capture of an older build).
 - The Tools menu entry, its screenshot and its gamelist description.
 - Input from the Tools entry with the event log enabled: every button, the
   D-pad (including rapid taps) and the left stick produce exactly one action
@@ -914,14 +933,16 @@ Validated on a real RG40XX-H with KNULLI:
 
 The three phases added since (scan progress, change summary, X/Y and L2/R2
 and the Health tab; per-ROM data, the Profile tab and the text report;
-battery and clock chips and the idle exit) were verified on a PC only: 381
-unit tests and headless previews. Nothing of them has been run on the console
-yet.
+battery and clock chips and the idle exit) and the Settings rework (Show
+battery and Show clock, dropdowns changed with A) were verified on a PC only:
+391 unit tests and headless previews. Nothing of them has been run on the
+console yet.
 
 Not yet validated on the console (pending):
 
-- The settings window: the seventh tab, the six rows, and saving when the tab
-  is left and when the app exits.
+- The settings window: the seventh tab, the eight rows, the dropdowns
+  (arrows to choose, A to confirm, B to cancel), Show battery / Show clock
+  off by default, and saving when the tab is left and when the app exits.
 - The five themes and the five languages, including the text that does not
   fit.
 - The A and B bindings of the Settings tab, with `ROM_DASHBOARD_INPUT_LOG`
@@ -931,7 +952,8 @@ Not yet validated on the console (pending):
   from `es_input.cfg`; nothing bound to them has been checked on the device.
 - The Health and Profile tabs, on a real library.
 - The text report, from the Settings tab and with `--scan-only --report`.
-- The battery and clock chips of the header.
+- The battery and clock chips of the header when Show battery / Show clock
+  are enabled.
 - The idle exit.
 - The scan progress and the change summary on a real scan.
 

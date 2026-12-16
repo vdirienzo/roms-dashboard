@@ -44,7 +44,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_english_catalog_is_complete(self):
         english = STRINGS["en"]
-        self.assertEqual(len(english), 126)
+        self.assertEqual(len(english), 128)
         for key, text in english.items():
             self.assertTrue(text.strip(), key)
 
@@ -207,8 +207,13 @@ class LayoutBudgetTests(unittest.TestCase):
                     ("Start/Select", tr(lang, "hint.exit")),
                 ],
                 [
+                    ("L1/R1", tr(lang, "hint.view")),
                     ("Up/Down", tr(lang, "hint.move")),
-                    ("Left/Right", tr(lang, "hint.change")),
+                    ("A", tr(lang, "hint.change")),
+                    ("B", tr(lang, "hint.back")),
+                ],
+                [
+                    ("Up/Down", tr(lang, "hint.move")),
                     ("A", tr(lang, "hint.select")),
                     ("B", tr(lang, "hint.back")),
                 ],
@@ -302,6 +307,8 @@ class LayoutBudgetTests(unittest.TestCase):
                 "settings.language",
                 "settings.theme",
                 "settings.export_report",
+                "settings.show_battery",
+                "settings.show_clock",
             ):
                 self.assertLessEqual(
                     self.canvas.text_width(tr(lang, key), "normal"), 240, f"{lang}:{key}"

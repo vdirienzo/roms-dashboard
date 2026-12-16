@@ -9,8 +9,11 @@ from .i18n import LANGUAGE_NAMES
 from .state import SETTINGS_ROWS, DashboardState
 from .theme import THEME_LABELS
 
-ROW_H = 48
-ROW_TOP = 40
+ROW_H = 36
+ROW_TOP = 34
+
+DROPDOWN_OPTION_H = 30
+DROPDOWN_HEAD_H = 36
 
 
 def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
@@ -19,8 +22,8 @@ def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
     kind is "toggle", "choice" or "action"; the third item is the name of the
     theme field that colors the value.
     """
-    if row == "sync_on_start":
-        on = state.settings.sync_on_start
+    if row in ("sync_on_start", "show_battery", "show_clock"):
+        on = getattr(state.settings, row)
         return (
             "toggle",
             state.tr("settings.on" if on else "settings.off"),
@@ -46,6 +49,65 @@ def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
             "text",
         )
     return "choice", THEME_LABELS[state.settings.theme], "text"
+
+
+def _draw_dropdown(
+    canvas: Canvas,
+    state: DashboardState,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+) -> None:
+    from . import views
+
+    row = state.settings_dropdown
+    if row is None:
+        return
+    options = state.settings_dropdown_options(row)
+    if not options:
+        return
+    t = state.theme
+    pop_w = min(320, w - 80)
+    pop_h = DROPDOWN_HEAD_H + len(options) * DROPDOWN_OPTION_H + 8
+    pop_x = x + (w - pop_w) // 2
+    pop_y = y + max(10, (h - pop_h) // 2)
+    views._panel(
+        canvas,
+        t,
+        pop_x,
+        pop_y,
+        pop_w,
+        pop_h,
+        accent=t.magenta,
+        fill=t.panel_deep,
+        border=t.border_hi,
+        cut=7,
+    )
+    title = views.fit_text(
+        canvas, state.tr(f"settings.{row}"), "bold", pop_w - 28
+    )
+    canvas.draw_text(pop_x + 14, pop_y + 10, title, t.text, "bold")
+    views._divider(canvas, t, pop_x + 12, pop_y + 29, pop_w - 24, t.magenta)
+    for index, (_, label) in enumerate(options):
+        ry = pop_y + DROPDOWN_HEAD_H + index * DROPDOWN_OPTION_H
+        option_h = DROPDOWN_OPTION_H - 4
+        selected = index == state.settings_dropdown_index
+        if selected:
+            views._chamfer_fill(
+                canvas, pop_x + 8, ry, pop_w - 16, option_h, 4, t.panel_alt
+            )
+            canvas.fill_rect(pop_x + 8, ry, 3, option_h, t.cyan)
+            canvas.fill_rect(pop_x + 11, ry + 5, 2, option_h - 14, t.magenta)
+            canvas.draw_triangle(pop_x + 23, ry + option_h // 2, 5, "right", t.cyan)
+        text = views.fit_text(canvas, label, "normal", pop_w - 58)
+        canvas.draw_text(
+            pop_x + 34,
+            ry + 7,
+            text,
+            t.text if selected else t.row_text,
+            "bold" if selected else "normal",
+        )
 
 
 def render_settings(canvas: Canvas, state: DashboardState, now: float) -> None:
@@ -87,7 +149,6 @@ def render_settings(canvas: Canvas, state: DashboardState, now: float) -> None:
             tw = canvas.text_width(text, "normal")
             canvas.draw_triangle(right - 4, cy, 7, "right", arrow)
             canvas.draw_text(right - 14 - tw, cy - 7, text, color, "normal")
-            canvas.draw_triangle(right - 14 - tw - 10, cy, 7, "left", arrow)
         else:
             chip_w = canvas.text_width(text, "small") + 10
             views._chip(canvas, t, right - chip_w, cy - 8, text, color, "small")
@@ -113,3 +174,4 @@ def render_settings(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas, state.tr("settings.export_error"), "normal", w - 24
         )
         canvas.draw_text(x + 12, status_y, message, t.red, "normal")
+    _draw_dropdown(canvas, state, x, y, w, h)
