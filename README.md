@@ -453,8 +453,9 @@ stored in `settings.json` next to the app
 | Show clock | ON, OFF | OFF |
 | Idle exit | `0` (never), `60`, `300`, `600`, `1800` seconds: Never, 1, 5, 10, 30 min | `300` (5 min) |
 
-- **When they are saved.** Leaving the tab (B, L1 or R1) and exiting the app
-  write the file, and only when a value changed in the window. The write is
+- **When they are saved.** Leaving the tab (B, L1 / R1 or D-pad / stick
+  left / right) and exiting the app write the file, and only when a value
+  changed in the window. The write is
   atomic (temporary file, `fsync`, rename), so an interrupted write cannot
   corrupt it. A failed write shows `Could not save settings` in the window
   and is retried the next time.
