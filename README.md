@@ -1,6 +1,6 @@
 # roms-dashboard — ROM dashboard for the RG40XX-H (KNULLI)
 
-![ROMs Dashboard on the RG40XX-H](assets/roms-dashboard.png)
+![Overview view of the ROMs Dashboard in the Cyberpunk theme, rendered by the app with demo data](docs/screenshots/overview-cyberpunk.png)
 
 A read-only dashboard that runs **on the console itself** and shows what is in
 the ROM library: how many ROMs each system has, how much space they take, how
@@ -20,6 +20,7 @@ gamepad.
 
 ## Table of contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Controls](#controls)
 - [What it measures](#what-it-measures)
@@ -35,6 +36,19 @@ gamepad.
 - [Install guide for AI agents](#install-guide-for-ai-agents)
 - [Validation notes](#validation-notes)
 - [Credits](#credits)
+
+## Screenshots
+
+The interface is 640×480. The images below were rendered by the app itself
+with `python3 main.py --demo --preview <dir> --theme <theme> --no-settings`,
+so they show the same pixels the console draws, with demo data instead of a
+real ROM library.
+
+| | | |
+|---|---|---|
+| <a href="docs/screenshots/overview-cyberpunk.png"><img src="docs/screenshots/overview-cyberpunk.png" width="300" alt="Overview view in the Cyberpunk theme"></a><br>**Overview · Cyberpunk** | <a href="docs/screenshots/overview-matrix.png"><img src="docs/screenshots/overview-matrix.png" width="300" alt="Overview view in the Matrix theme"></a><br>**Overview · Matrix** | <a href="docs/screenshots/overview-amber-crt.png"><img src="docs/screenshots/overview-amber-crt.png" width="300" alt="Overview view in the Amber CRT theme"></a><br>**Overview · Amber CRT** |
+| <a href="docs/screenshots/overview-synthwave.png"><img src="docs/screenshots/overview-synthwave.png" width="300" alt="Overview view in the Synthwave theme"></a><br>**Overview · Synthwave** | <a href="docs/screenshots/overview-game-boy.png"><img src="docs/screenshots/overview-game-boy.png" width="300" alt="Overview view in the Game Boy theme"></a><br>**Overview · Game Boy** | <a href="docs/screenshots/settings-cyberpunk.png"><img src="docs/screenshots/settings-cyberpunk.png" width="300" alt="Settings view in the Cyberpunk theme"></a><br>**Settings · Cyberpunk** |
+| <a href="docs/screenshots/systems-synthwave.png"><img src="docs/screenshots/systems-synthwave.png" width="300" alt="Systems view in the Synthwave theme"></a><br>**Systems · Synthwave** | <a href="docs/screenshots/storage-amber-crt.png"><img src="docs/screenshots/storage-amber-crt.png" width="300" alt="Storage view in the Amber CRT theme"></a><br>**Storage · Amber CRT** | <a href="docs/screenshots/scraping-matrix.png"><img src="docs/screenshots/scraping-matrix.png" width="300" alt="Scraping view in the Matrix theme"></a><br>**Scraping · Matrix** |
 
 ## Features
 
@@ -671,6 +685,7 @@ roms-dashboard/
 ├── main.py                      entry point used by the EmulationStation launcher
 ├── run.sh                       wrapper that sets the directory and runs python3
 ├── assets/roms-dashboard.png    screenshot shown in the Tools menu
+├── docs/screenshots/            renders of the views shown in this README
 ├── roms_dashboard/
 │   ├── __main__.py              python3 -m roms_dashboard
 │   ├── model.py                 Snapshot / SystemStats, JSON, atomic cache
@@ -717,7 +732,9 @@ Validated on a real RG40XX-H with KNULLI:
 
 - Scan time of about 13 s for roughly 15,000 ROMs, and creation of the cache.
 - Fullscreen rendering with SDL2 on the Mali GPU, and framebuffer capture
-  with `fbgrab` (the screenshot above shows 15,295 ROMs across 62 systems).
+  with `fbgrab` (`assets/roms-dashboard.png` shows 15,295 ROMs across 62
+  systems; that capture predates the settings window, the themes and the
+  languages).
 - The Tools menu entry, its screenshot and its gamelist description.
 - Input from the Tools entry with the event log enabled: every button, the
   D-pad (including rapid taps) and the left stick produce exactly one action
