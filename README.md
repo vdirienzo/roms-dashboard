@@ -4,14 +4,15 @@
 
 A read-only dashboard that runs **on the console itself** and shows what is in
 the ROM library: how many ROMs each system has, how much space they take, how
-full `/userdata` is and how complete the scraping is (images and descriptions
-in `gamelist.xml`). It is launched from **EmulationStation → Tools** with the
-gamepad.
+full `/userdata` is, how complete the scraping is (images and descriptions
+in `gamelist.xml`), what is wrong with the library and what its metadata says
+about it. It is launched from **EmulationStation → Tools** with the gamepad.
 
 - **No extra software on the console.** It uses the stock `python3` and
   `libSDL2` through `ctypes`: no `pip`, no compilation, no packages.
 - **Read-only.** ROMs, gamelists and media are never modified. The only files
-  the app writes are its own cache and its settings file.
+  the app writes are its own cache, its settings file and the text report you
+  ask it to export.
 - **Readable from the couch.** 640×480 interface with large type, animated
   bars and a coverage donut, driven with the built-in pad, in five languages
   and five color themes.
@@ -52,11 +53,12 @@ real ROM library.
 
 ## Features
 
-### Five views
+### Seven views
 
-L1 / R1 switch between five views and the selection wraps around; left / right
-do the same in the first four. The footer shows the keys available in the
-current view and the view number (`1/5` … `5/5`).
+L1 / R1 switch between seven views and the selection wraps around; left / right
+do the same on every view except Settings, where they change the value of the
+selected row. The footer shows the keys available in the current view and the
+view number (`1/7` … `7/7`).
 
 | View | What it answers |
 |---|---|
@@ -64,7 +66,9 @@ current view and the view number (`1/5` … `5/5`).
 | **Systems** | What is in each system? |
 | **Storage** | What is taking up the space? |
 | **Scraping** | What is missing from the metadata? |
-| **Settings** | Should the app scan at start, can I force a scan now, which language and which theme? |
+| **Health** | What is wrong with the library: unlisted ROMs, ghost entries, missing images and descriptions, duplicates, low free space, folders that are not configured systems, scanner warnings? |
+| **Profile** | What does the metadata say about the library: genres, release decades, how much has been played and which games the most? |
+| **Settings** | Should the app scan at start, can I force a scan now, which language and which theme, export a report, when should it exit by itself? |
 
 #### Overview
 
@@ -76,10 +80,17 @@ current view and the view number (`1/5` … `5/5`).
 - **Space on /userdata**: used of total, used percentage, free space, a usage
   bar (amber from 90 %) and the number of gamelist entries and unlisted ROMs.
 - **Systems with most ROMs**: the top 5, with bars relative to the largest.
+- **Change summary**: after a scan that replaced earlier data, one line
+  between the cards and the panels, such as `Since last sync: +12 ROMs ·
+  +1.4 GB · images +0.5% · descriptions -1.0%`. There is no line on the first
+  scan.
 
 #### Systems
 
 - **Left**: one row per system with a bar and the ROM count, and a scrollbar.
+  **X** cycles the sort (ROMs, Size, Name, Coverage) and **Y** the extension
+  filter (all types, then every extension of the library); chips next to the
+  title show the current sort and filter.
 - **Right**: details of the selected system: display name, folder name (marked
   «not configured» when the folder is not in `es_systems.cfg`), ROM count and
   size, image and description coverage, **unlisted** ROMs, **ghosts** and the
@@ -95,11 +106,29 @@ current view and the view number (`1/5` … `5/5`).
 
 - **Top**: global image and description coverage (percentage and `n of N`).
 - **Bottom**: coverage by system, worst image coverage first, with one bar
-  for images and one for descriptions per row.
+  for images and one for descriptions per row. **Y** cycles the filter shown
+  in the chip (All, Complete, No image, No description, Unlisted).
+
+#### Health
+
+- **Left**: the problems found in the snapshot, in a fixed order, each with
+  its count (a percentage for low free space); findings with a count of 0 are
+  left out and the chip shows the total number of issues.
+- **Right**: the selected finding: its count and the systems behind it,
+  largest first, with a few example names; duplicates also show the groups
+  and the space they would free, and warnings show their text.
+
+#### Profile
+
+- **Cards**: ROMs with a genre (and the number of genres), ROMs with a
+  release year (and the range), ROMs played (and the total play time),
+  favorites (and their share of the ROMs).
+- **Panels**: the six most common genres, the seven most recent decades with
+  ROMs, and the five most played games with their system and play time.
 
 #### Settings
 
-The fifth tab is titled Settings. It has four rows:
+The seventh tab is titled Settings. It has six rows:
 
 | Row | Values | Default |
 |---|---|---|
@@ -107,13 +136,21 @@ The fifth tab is titled Settings. It has four rows:
 | Force sync | `SYNC NOW`, `SCANNING` while a scan runs, `N/A` in `--demo` | — |
 | Language | English, Español, Français, Italiano, Deutsch | English |
 | Theme | Cyberpunk, Matrix, Amber CRT, Synthwave, Game Boy | Cyberpunk |
+| Export report | `EXPORT` | — |
+| Idle exit | `Never`, `1 min`, `5 min`, `10 min`, `30 min` | 5 min |
 
 Up / down move between the rows (they stop at the first and the last one).
 Left / right change the value of the selected row: Sync on start goes OFF /
-ON, Language and Theme cycle and wrap around, and Force sync ignores them.
-**A** toggles Sync on start, starts Force sync, and selects the next value on
-the Language and Theme rows. **B** returns to the view you came from. L1 / R1
-and Start / Select work here as in every view.
+ON, Language, Theme and Idle exit cycle and wrap around, and Force sync and
+Export report ignore them. **A** toggles Sync on start, starts Force sync,
+exports the report, and selects the next value on the Language, Theme and Idle
+exit rows. **B** returns to the view you came from. L1 / R1 and Start / Select
+work here as in every view.
+
+**Export report** writes `report.txt` next to `settings.json`, in the language
+of the interface, and the line under the rows shows `Report saved: report.txt`
+in green or `Could not write the report` in red. The result is cleared every
+time the tab is opened again, and the export also works in `--demo`.
 
 The settings are saved when you leave the tab (B, L1 or R1) and when you exit
 the app, and only when something changed. If the file cannot be written the
@@ -121,11 +158,17 @@ window shows `Could not save settings` in red and tries again the next time.
 
 ### Status and feedback
 
-- The status chip in the header shows `SCANNING` (pulsing), `SYNCED HH:MM`
-  (time of the data on screen), `SCAN ERROR` or `NO DATA`.
+- The status chip in the header shows `SCANNING` (pulsing), `SCANNING done/total`
+  while the scan counts the system folders, `SYNCED HH:MM` (time of the data
+  on screen), `SYNCED HH:MM · N s` when the snapshot also knows how long its
+  scan took, `SCAN ERROR` or `NO DATA`.
+- A clock chip (`HH:MM`) and, when the console exposes a battery, a battery
+  chip (icon and percentage; green while charging, red at 15 % or less, amber
+  at 30 % or less) sit to the left of the status chip.
 - Bars and the donut grow with an eased, staggered animation when the app
-  starts, when the view changes and when new data arrives. Moving the selection
-  only refreshes the detail panel; it does not replay the animation.
+  starts, when the view changes, when the sort or a filter changes and when
+  new data arrives. Moving the selection only refreshes the detail panel; it
+  does not replay the animation.
 - Labels are in English by default; Spanish, French, Italian and German are
   selectable in Settings. Numbers follow the language: `15,295` and `91.8 GB`
   in English; `15.295` and `91,8 GB` in Spanish, Italian and German; `15 295`
@@ -137,18 +180,25 @@ window shows `Could not save settings` in red and tries again the next time.
 | Action | Gamepad | Keyboard (PC) | Available in |
 |---|---|---|---|
 | Switch view | L1 / R1 | PageUp / PageDown | all views |
-| Switch view | D-pad left / right, stick left / right | ← / → | the first four views |
-| Move selection | D-pad up / down, stick up / down | ↑ / ↓ | Systems, Storage, Scraping |
+| Switch view | D-pad left / right, stick left / right | ← / → | all views except Settings |
+| Move selection | D-pad up / down, stick up / down | ↑ / ↓ | Systems, Storage, Scraping, Health |
+| Jump a page | L2 / R2 | Home / End | Systems, Storage, Scraping, Health |
+| Sort | X | X | Systems |
+| Filter | Y | Y | Systems, Scraping |
 | Move row | D-pad up / down, stick up / down | ↑ / ↓ | Settings |
 | Change value | D-pad left / right, stick left / right | ← / → | Settings |
 | Toggle or activate | A | Enter or Space | Settings |
 | Leave Settings (saves) | B, L1 / R1 | Backspace, PageUp / PageDown | Settings |
 | Exit to EmulationStation | Start or Select | Esc or Q | all views |
 
-**A** and **B** are bound in Settings only; **X** and **Y** stay unbound, and
-so do the sort, extension-filter and scraping-filter options, which were
-removed until their behaviour is defined again. The footer keycaps only show
-what is bound: in Settings they are Up/Down, Left/Right, A and B.
+**A** and **B** are bound in Settings only. **X** cycles the sort on Systems;
+**Y** cycles the extension filter on Systems and the coverage filter on
+Scraping; on every other view X and Y do nothing. **L2 / R2** move the
+selection by one page (12 rows on Systems and Health, 9 on Storage and
+Scraping) and stop at the first and the last row. The footer keycaps show no
+L2/R2 hint (there is no room for it), so it is documented here only: they list
+L1/R1, Up/Down where there is a list, X and Y where they are bound and
+Start/Select; in Settings they are Up/Down, Left/Right, A and B.
 
 ### How input is handled
 
@@ -168,24 +218,36 @@ shell, for example) it is only a raw joystick.
   1); printed B is south = SDL A (0); printed X is north = SDL Y (3); printed
   Y is west = SDL X (2). Raw ids of the RG40XX-H, from
   `/usr/share/emulationstation/es_input.cfg` (block "Anbernic RG40XX-H
-  Controller") and measured on the console: printed A = 3, B = 4, X = 6,
+  Controller"): printed A = 3, B = 4, X = 6,
   Y = 5, L1 = 7, R1 = 8, Select = 9, Start = 10, Function = 11, L3 = 12,
-  L2 = 13, R2 = 14, R3 = 15; D-pad = hat 0; left stick = axes 0/1.
+  L2 = 13, R2 = 14, R3 = 15; D-pad = hat 0; left stick = axes 0/1. All of
+  them were measured on the console except X, Y, L2 and R2, which are pending
+  validation on the device.
 - **GameController mapping** (standard SDL): Back (4) and Start (6) exit,
   L1 / R1 (9 / 10) switch view, D-pad (11–14) moves, left stick (axes 0/1,
   threshold 16000 of ±32767). Printed B (SDL A, 0) is *back*, printed A
-  (SDL B, 1) is *accept*; X (2) and Y (3) are unbound.
+  (SDL B, 1) is *accept*, printed Y (SDL X, 2) is *filter* and printed X
+  (SDL Y, 3) is *sort*. The triggers (axes 4 / 5) are *page up* / *page down*;
+  a trigger rests at 0 and only its positive side is tested.
 - **Raw joystick, Anbernic profile** (device name contains `anbernic` or
   `rg40xx`): L1 = 7, R1 = 8, Select = 9, Start = 10, D-pad = hat 0, left stick
-  = axes 0/1. Printed A = 3 (*accept*), printed B = 4 (*back*); X = 6 and
-  Y = 5 are unbound.
+  = axes 0/1. Printed A = 3 (*accept*), printed B = 4 (*back*), printed Y = 5
+  (*filter*), printed X = 6 (*sort*), L2 = 13 (*page up*), R2 = 14 (*page
+  down*). This profile does not read the triggers as axes, so one press cannot
+  produce two actions.
 - **Raw joystick, generic profile** (SDL controller button order): 4 / 6 =
   Back / Start, 9 / 13 = L1 / D-pad left, 10 / 14 = R1 / D-pad right,
-  11 / 12 = D-pad up / down, hat 0, axes 0/1 and 6/7. SDL A (0) is *back*,
-  SDL B (1) is *accept*; 2 and 3 are unbound.
+  11 / 12 = D-pad up / down, hat 0, axes 0/1 and 6/7, triggers on axes 4 / 5.
+  SDL A (0) is *back*, SDL B (1) is *accept*, 2 is *filter* and 3 is *sort*.
 - **Bounce protection**: the same action from the same control within 80 ms is
   dropped; an axis fires only when it crosses the threshold (holding the stick
-  does not repeat); keyboard auto-repeat is ignored.
+  does not repeat); the triggers go through the same 80 ms guard, because they
+  can jitter around the threshold; keyboard auto-repeat is ignored.
+- **Not yet checked on the device**: that the new actions fire as documented.
+  The ids of X (6), Y (5), L2 (13) and R2 (14) come from `es_input.cfg`, and
+  the actions bound to them, like the trigger axes of the GameController and
+  generic profiles, have only been exercised in the tests (see
+  [Validation notes](#validation-notes)).
 - If no pad was open when one is connected, it is picked up automatically.
 
 ### Input diagnostics
@@ -193,14 +255,22 @@ shell, for example) it is only a raw joystick.
 | Variable | Effect |
 |---|---|
 | `ROM_DASHBOARD_INPUT_LOG=/path/to/log` | Appends every raw SDL event and the action it produced, plus a `start …` block with the SDL version, the `SDL_*` variables, the devices found and the stream in use. |
-| `ROM_DASHBOARD_NO_QUIT=1` | Keeps the app running when a quit action arrives, so a whole button sequence can be recorded in one run. |
+| `ROM_DASHBOARD_NO_QUIT=1` | Keeps the app running when a quit action arrives, and disables the idle exit, so a whole button sequence can be recorded in one run. |
 
 The log also contains one line per action with the fields `action`, `tab`,
-`selected`, `sort`, `ext`, `scrape`, `lang`, `theme`, `row` and
-`sync_on_start`, a `settings saved path=…` or `settings save failed: …` line
-when the settings are written, and notes such as `ignored-raw`,
-`ignored-controller`, `repeat-guard` and `axis-repeat`. Both variables are
-unset by default and nothing is written unless they are set.
+`selected`, `sort`, `ext`, `scrape`, `lang`, `theme`, `row`, `sync_on_start`
+and `report`, a `settings saved path=…` or `settings save failed: …` line
+when the settings are written, a `report export failed: …` line when the
+report cannot be written, an `idle exit after Ns` line when the app leaves by
+itself, and notes such as `ignored-raw`, `ignored-controller`, `repeat-guard`
+and `axis-repeat`. Both variables are unset by default and nothing is written
+unless they are set.
+
+To check the new bindings on the console, start the app with
+`ROM_DASHBOARD_INPUT_LOG` set, press X, Y, L2 and R2 on Systems and Scraping,
+and look for `action=sort`, `action=filter`, `action=page_up` and
+`action=page_down` in the log. The `start …` line tells which stream is in
+use: `input_source=controller`, or `input_source=joystick` with its profile.
 
 ## What it measures
 
@@ -214,6 +284,7 @@ Everything is read-only against the console's local sources:
 | `/userdata/roms/<system>/gamelist.xml` | scraping coverage |
 | `/usr/share/emulationstation/es_systems.cfg` | display name and valid extensions per system |
 | `statvfs('/userdata')` | total, used and free space |
+| `/sys/class/power_supply` | battery level and charging state for the header chip |
 
 ### Counting rules
 
@@ -244,24 +315,79 @@ Everything is read-only against the console's local sources:
 9. **Problems** (unreadable folder, malformed gamelist, unreadable
    `es_systems.cfg`) are kept as warnings in the snapshot. `--scan-only`
    prints them to stderr and the UI keeps working with what it could read.
+10. **Duplicates**: two or more entries of a system are duplicates when they
+    have the same normalized title. A file loses its extension and a folder
+    keeps its whole name; `(…)` and `[…]` tag groups are removed, except a
+    `(Disc N)` or `[Disk N]` group; then case, spaces and punctuation are
+    ignored, so only letters and digits are compared. An entry whose
+    normalized title is empty is never a duplicate. **Duplicate files** is the
+    number of redundant entries over all groups (a group of *n* entries counts
+    *n* − 1) and the **recoverable** size is the sum of every group minus its
+    largest entry.
+11. **Name lists**: the names behind unlisted ROMs, missing images, missing
+    descriptions and ghost entries are stored, at most 200 per list and per
+    system. The counters are not capped.
+12. **Duplicate groups**: at most 200 groups per system, largest recoverable
+    size first, and at most 8 names per group (largest first). The counters
+    cover every group; a stored group that holds 8 names may have lost names,
+    so the report marks it with an ellipsis.
+13. **Per-ROM metadata** comes from the first `<game>` entry, in document
+    order, that points to the ROM (a folder can be the target of several
+    entries); image and description coverage is true when any entry of that ROM
+    has the field. A ROM with no entry is unlisted and counts as missing image
+    and missing description.
+    - `<genre>` is split on `/` and `,`; a ROM counts once per distinct genre.
+    - `<releasedate>` gives the year when it starts with four digits between
+      1900 and 2100.
+    - `<playcount>` and `<gametime>` count only when they are whole numbers of
+      digits, otherwise 0. A ROM is *played* when its playcount is above 0, and
+      the play time is the sum of `gametime`.
+    - `<lastplayed>` is stored as `YYYY-MM-DD`; `<favorite>` is true for
+      `true`, `1` or `yes`.
+    - The **most played** list of a system holds the 10 games with the most
+      play time (ties: play count, then name).
+14. **Progress and duration**: the scanner reports how many system folders it
+    has read out of how many it found, and stores the wall time of the scan in
+    the snapshot.
 
 ### Derived variables
 
 - **Per system**: ROMs, size, count and size per extension, gamelist entries,
   ROMs with image, with description, unlisted, missing image, missing
-  description, ghosts, image percentage and description percentage.
+  description, ghosts, image percentage and description percentage, duplicate
+  files and recoverable bytes, and the per-ROM profile (genres, years, played
+  ROMs, play time, favorites, most played).
 - **Totals**: the sums of the above, systems with ROMs, ROM size, storage
   total / used / free / used percentage, and global image and description
   coverage.
+- **Change summary**: new minus old for ROMs, systems, size, image and
+  description coverage and free space. The Overview shows ROMs, size and the
+  two coverages.
+- **Findings**: the problems of a snapshot in a fixed order: scanner warnings,
+  low free space (from 90 % used), unlisted ROMs, ghost entries, missing
+  images, missing descriptions, duplicates (with the recoverable size) and
+  folders that are not configured systems. A finding with a count of 0 is left
+  out.
+- **Profile**: for the whole library, ROMs with a genre and the number of
+  genres, ROMs with a year and the range of years, played ROMs and the total
+  play time, favorites, every genre with its count (most frequent first),
+  decades in chronological order, and the 10 most played games across systems
+  (each system contributes its own top 10; sorted by play time, then play
+  count, then name).
 
-### Filters and sorting
+### Sorting and filters
 
-The sort and filter options are currently **disabled**: no button is bound to
-them and the views do not advertise them. Systems is listed by ROMs (most
-first) and Scraping by coverage (worst image coverage first); the selection is
-remembered per view. The `cycle_sort`, `cycle_extension`, `clear_extension`
-and `cycle_scrape_filter` helpers of `DashboardState` stay available for a
-future definition.
+- **Systems**: **X** cycles the sort — ROMs (most first), Size (largest
+  first), Name (A–Z), Coverage (worst image coverage first) — and **Y** cycles
+  the extension filter: all types, then every extension of the library (most
+  ROMs first). With a filter on, a system is listed only when it has ROMs of
+  that extension, and its bar and count show those ROMs. The sort and the
+  filter are shown as chips next to the title.
+- **Storage** is always listed by size (largest first) and **Scraping** by
+  coverage (worst image coverage first); **Y** on Scraping cycles its filter:
+  All, Complete, No image, No description, Unlisted.
+- Changing the sort or a filter puts the selection back on the first row. The
+  selection is remembered per view.
 
 ## Cache and background scan
 
@@ -269,34 +395,42 @@ future definition.
   (override with `--cache` or `ROM_DASHBOARD_CACHE`; `--no-cache` disables it).
 - **At start** the app loads the cache, if any, so the screen is filled
   immediately, and starts a scan in a background thread. The status chip shows
-  `SCANNING` meanwhile.
+  `SCANNING`, then `SCANNING done/total` as the scan counts the system folders.
 - With **Sync on start** off (Settings) the app loads the cache and starts no
   scan; the chip shows `SYNCED HH:MM` of the cached data, or `NO DATA`.
   **Force sync** (Settings) starts a scan in the background whatever the
   toggle says.
 - **When the scan finishes** the new snapshot replaces the old one, the bars
-  animate, the chip shows `SYNCED HH:MM` and the cache is written.
+  animate, the chip shows `SYNCED HH:MM · N s` with the duration of the scan,
+  the Overview shows what changed since the previous data, and the cache is
+  written.
 - **If the scan fails** the previous data stays on screen and the chip shows
   `SCAN ERROR`.
 - **First run without cache**: the chip shows `NO DATA` and the views are
   empty until the scan finishes.
-- The cache is a JSON snapshot (schema version 1) written atomically
+- The cache is a JSON snapshot (schema version 2) written atomically
   (temporary file, `fsync`, rename), so an interrupted write cannot corrupt
-  it. A corrupt or unreadable cache is ignored.
+  it. It stores the duration of the scan that produced it.
+- A cache written by another schema version, or without a version, is
+  rejected: the app starts without data (`NO DATA`) and, with Sync on start,
+  scans again instead of showing incomplete data. A corrupt or unreadable
+  cache is ignored the same way.
 
 ## Settings, languages and themes
 
-The fifth tab (Settings) has four rows. Three of them are settings and are
+The seventh tab (Settings) has six rows. Four of them are settings and are
 stored in `settings.json` next to the app
 (`/userdata/system/tools/roms-dashboard/settings.json` on the console);
 `--settings FILE` or `ROM_DASHBOARD_SETTINGS` point somewhere else, and
-`--no-settings` neither reads nor writes the file.
+`--no-settings` neither reads nor writes the file. The file carries
+`"version": 2`.
 
 | Setting | Values | Default |
 |---|---|---|
 | Sync on start | ON, OFF | ON |
 | Language | `en`, `es`, `fr`, `it`, `de` | `en` (English) |
 | Theme | `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy` | `cyberpunk` (Cyberpunk) |
+| Idle exit | `0` (never), `60`, `300`, `600`, `1800` seconds: Never, 1, 5, 10, 30 min | `300` (5 min) |
 
 - **When they are saved.** Leaving the tab (B, L1 or R1) and exiting the app
   write the file, and only when a value changed in the window. The write is
@@ -310,9 +444,18 @@ stored in `settings.json` next to the app
   the cached data is shown and nothing is scanned. **Force sync** (the second
   row, not stored) starts a scan in the background whatever the toggle says;
   it shows `N/A` in `--demo`, where there is nothing to scan.
-- **Language** changes every label and the number format. `--scan-only` keeps
-  printing English. Language and theme names are shown in their own language
-  and are not translated.
+- **Idle exit** is the time without input after which the app saves the
+  settings and returns to EmulationStation. It never exits while a scan is
+  running, and a finished scan restarts the timer, so the result of a long
+  scan stays on screen for a full period. It is off in `--demo` and when
+  `ROM_DASHBOARD_NO_QUIT` is set.
+- **Export report** (the fifth row, not stored) writes `report.txt` in the
+  folder of the settings file (with `--no-settings`, next to the default
+  settings path), in the language of the interface, and shows the result under
+  the rows.
+- **Language** changes every label and the number format. Each catalog holds
+  126 keys. `--scan-only` keeps printing English. Language and theme names are
+  shown in their own language and are not translated.
 - **Theme** recolors the whole interface; bars and the donut animate in every
   theme.
 - **`--theme` and `--lang`** apply to one run only and are never written to
@@ -338,8 +481,10 @@ serialization, `aggregate` is pure functions, `state` holds the navigation,
 filters and animation clock, `views` draws, `canvas` is a software RGB
 framebuffer and `sdl` blits it to the window and polls events. `settings`,
 `theme` and `i18n` hold plain data (the settings, the palettes and the
-catalogs) that `state` and `views` read. Everything except `sdl` runs
-without SDL, which is what makes headless previews and the tests possible.
+catalogs) that `state` and `views` read; `power` reads the battery and
+`report` writes the text report from a snapshot and the aggregations.
+Everything except `sdl` runs without SDL, which is what makes headless
+previews and the tests possible.
 
 ### Rendering and animation
 
@@ -347,9 +492,12 @@ without SDL, which is what makes headless previews and the tests possible.
   image files and no TTF at runtime: the bitmap font is embedded, compressed,
   in `font_data.py` (five sizes: small, normal, bold, title, huge).
 - The static layer (background, header, tabs, panels, text, empty bars) is
-  cached per state. During an animation only the bar fills and the donut are
-  redrawn on top of that cached layer, which keeps the animation cheap on the
-  console's CPU.
+  cached under a key built from what can change it: the view, the selection,
+  the sort and filters, the snapshot, the scan progress and the change
+  summary, the status, the theme and the language, the settings (row, messages,
+  idle exit), the battery and the clock. During an animation only the bar
+  fills and the donut are redrawn on top of that cached layer, which keeps the
+  animation cheap on the console's CPU.
 - Each bar grows with an ease-out curve over 520 ms, with staggered delays;
   the whole animation window is 900 ms.
 - The buffer is scaled to the window, so it fills the screen in fullscreen.
@@ -358,8 +506,13 @@ without SDL, which is what makes headless previews and the tests possible.
 
 - The app redraws only when something changed. It waits for input with a
   timeout of 16 ms while animating, 50 ms while scanning and 120 ms when idle.
-- The scan runs in a daemon thread; the loop checks it after every batch of
-  input and swaps the snapshot in when it is ready.
+- The scan runs in a daemon thread; the loop reads its progress, checks it
+  after every batch of input and swaps the snapshot in when it is ready.
+- The clock is refreshed on every frame and the battery is read at most every
+  30 seconds; each one redraws the header only when its value changed.
+- With **Idle exit** on, the app saves the settings and leaves after the
+  configured time without input; a running scan postpones the exit and a
+  finished scan restarts the timer.
 - Exiting returns to EmulationStation.
 
 ## Requirements
@@ -584,8 +737,9 @@ knulli-es-swissknife --restart >/dev/null 2>&1 || /etc/init.d/S31emulationstatio
 REMOTE
 ```
 
-The app folder also held `cache.json` and `settings.json`; both are gone
-after the uninstall, so the next install starts with the defaults.
+The app folder also held `cache.json`, `settings.json` and, if you exported
+it, `report.txt`; they are gone after the uninstall, so the next install
+starts with the defaults.
 
 ## Using it
 
@@ -593,7 +747,7 @@ after the uninstall, so the next install starts with the defaults.
 
 Open **Tools** → **ROMs Dashboard** and press A. Inside the app, Start or
 Select return to EmulationStation; A and B work in the Settings tab, the
-fifth one. A headless check from a PC:
+seventh one. A headless check from a PC:
 
 ```bash
 ssh root@192.0.2.10 'cd /userdata/system/tools/roms-dashboard && python3 main.py --scan-only'
@@ -604,9 +758,10 @@ ssh root@192.0.2.10 'cd /userdata/system/tools/roms-dashboard && python3 main.py
 ```bash
 cd roms-dashboard
 python3 main.py --demo --windowed                    # UI with sample data
-python3 main.py --demo --preview /tmp/roms-preview   # the 5 views as PPM, no SDL
+python3 main.py --demo --preview /tmp/roms-preview   # the 7 views as PPM, no SDL
 python3 main.py --scan-only --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
 python3 main.py --scan-only --json --no-cache --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
+python3 main.py --scan-only --report /tmp/roms-report.txt --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
 ```
 
 `python3 -m roms_dashboard` is equivalent to `python3 main.py`.
@@ -628,10 +783,11 @@ python3 main.py --scan-only --json --no-cache --root /path/roms --es-systems /pa
 | `--lang CODE` | Language for this run only, never saved: `en`, `es`, `fr`, `it`, `de`. |
 | `--scan-only` | Scan without UI and print a summary. Writes the cache unless `--no-cache` or `--demo`. |
 | `--json` | With `--scan-only`, print the snapshot as JSON instead of the summary. |
-| `--preview DIR` | Render the five views as `tab0.ppm` … `tab4.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). It uses the saved theme and language, unless `--theme` or `--lang` override them. |
+| `--report FILE` | With `--scan-only` only (without it the option is rejected), write the text report, in English, to `FILE` and print `Report: FILE` (to stderr with `--json`, so stdout stays pure JSON). The file is written atomically. |
+| `--preview DIR` | Render the seven views as `tab0.ppm` … `tab6.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). It uses the saved theme and language, unless `--theme` or `--lang` override them, and shows the same clock and battery chips as the console. |
 
-The exit code is 0 on success and 1 when the SDL2 UI cannot be opened.
-Warnings are printed to stderr.
+The exit code is 0 on success, 1 when the SDL2 UI cannot be opened and 1
+when `--report` cannot be written. Warnings are printed to stderr.
 
 ### Environment variables
 
@@ -640,7 +796,7 @@ Warnings are printed to stderr.
 | `ROM_DASHBOARD_CACHE` | Default cache path. |
 | `ROM_DASHBOARD_SETTINGS` | Default settings path. |
 | `ROM_DASHBOARD_INPUT_LOG` | Log every SDL event and the action it produced. |
-| `ROM_DASHBOARD_NO_QUIT` | Ignore quit actions (for input diagnostics). |
+| `ROM_DASHBOARD_NO_QUIT` | Ignore quit actions and disable the idle exit (for input diagnostics). |
 
 ## Tests
 
@@ -649,16 +805,23 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-148 tests, standard library only, a few seconds. They cover the counting rules
-(extensions, folders, exclusions, gamelist matching, ghosts, warnings), the
-snapshot JSON and the atomic cache, totals, filters and sorting, the canvas
-primitives, number formatting in the five languages, the glyphs of the
-embedded font, the settings model and its atomic write, the five themes and
-their contrast, the catalogs of the five languages, the navigation state and
-the settings rows, the rendering of every view in every theme and language
-(including empty and scanning states and the animation), the app loop with a
-fake backend, the input mappings of every profile and an SDL2 smoke test with
-the dummy video driver (skipped when `libSDL2` is not installed).
+381 tests, standard library only, a few seconds. They cover the counting rules
+(extensions, folders, exclusions, gamelist matching, ghosts, warnings,
+duplicates, name lists and their caps, genres, years, play statistics, scan
+progress and duration), the snapshot JSON and the atomic cache (schema
+version 2 and the rejection of another version), totals, filters and sorting,
+the change summary, the findings and the Profile aggregations, the text
+report, the battery reading, the canvas primitives, number formatting in the
+five languages, the glyphs of the embedded font, the settings model (version
+2, idle exit) and its atomic write, the five themes and their contrast, the
+126 keys of the five catalogs, the navigation state (seven tabs, sort, filter,
+paging) and the six settings rows, the rendering of every view in every theme
+and language (including empty and scanning states and the animation), the
+Health and Profile views, the app loop with a fake backend (progress, change
+summary, battery and clock, idle exit, report export), the command-line
+options, the input mappings of every profile (including X, Y, L2 and R2) and
+an SDL2 smoke test with the dummy video driver (skipped when `libSDL2` is not
+installed).
 
 ## Troubleshooting
 
@@ -674,7 +837,9 @@ the dummy video driver (skipped when `libSDL2` is not installed).
 | The entry does not appear in Tools | EmulationStation was not restarted, or the `.sh` system is elsewhere | Restart EmulationStation; check the path the installer logged as `menu location`. |
 | A system shows «not configured» | The folder is not in `es_systems.cfg` | Expected for extra folders; it is still counted with heuristics. |
 | Settings are not kept | The file cannot be written, or `--no-settings`, `--theme` or `--lang` were used | Look for `Could not save settings` in the Settings tab; run without `--no-settings`; note that `--theme` and `--lang` are never saved. |
-| A language or theme does not change | The value was not changed in the Settings tab, or the tab was not left | Change it in the fifth tab and leave the tab with B: the file is written when the tab is left and when the app exits. |
+| A language or theme does not change | The value was not changed in the Settings tab, or the tab was not left | Change it in the seventh tab and leave the tab with B: the file is written when the tab is left and when the app exits. |
+| The app exits by itself after a few minutes | Idle exit is on (5 min by default) | Change Idle exit in the Settings tab (Never, 1, 5, 10 or 30 min). It is off in `--demo` and with `ROM_DASHBOARD_NO_QUIT=1`, and a running scan postpones it. |
+| No battery chip in the header | There is no entry whose name contains `bat` under `/sys/class/power_supply`, or its `capacity` cannot be read as a number | Expected when the device exposes no battery; the clock chip stays. |
 
 ## Project structure
 
@@ -688,14 +853,16 @@ roms-dashboard/
 ├── docs/screenshots/            renders of the views shown in this README
 ├── roms_dashboard/
 │   ├── __main__.py              python3 -m roms_dashboard
-│   ├── model.py                 Snapshot / SystemStats, JSON, atomic cache
-│   ├── atomic.py                shared atomic write for the cache and the settings
+│   ├── model.py                 Snapshot / SystemStats / PlayedGame, JSON, atomic cache
+│   ├── atomic.py                shared atomic write for the cache, the settings and the report
 │   ├── scanner.py               reads /userdata/roms, gamelists, es_systems.cfg, statvfs
-│   ├── aggregate.py             totals, filters, sorting, extensions
+│   ├── aggregate.py             totals, filters, sorting, extensions, change summary, findings, profile
 │   ├── demo.py                  sample snapshot for --demo and previews
 │   ├── settings.py              Settings model, load and atomic save
+│   ├── power.py                 battery level and charging state from /sys/class/power_supply
+│   ├── report.py                plain-text report of a snapshot
 │   ├── cli.py                   argparse and execution modes
-│   ├── app.py                   app loop and background scan thread
+│   ├── app.py                   app loop, background scan thread, battery, clock, idle exit, report export
 │   └── ui/
 │       ├── canvas.py            RGB canvas and primitives (rect, text, donut, triangle)
 │       ├── font.py              bitmap font loader
@@ -704,7 +871,9 @@ roms-dashboard/
 │       ├── theme.py             the five color palettes
 │       ├── i18n.py              catalog loading and lookup
 │       ├── locales/             one module per language (en, es, fr, it, de)
-│       ├── views.py             the five views drawn on the canvas
+│       ├── views.py             the seven views drawn on the canvas (header chips, tabs, footer)
+│       ├── health_view.py       the Health tab
+│       ├── profile_view.py      the Profile tab
 │       ├── settings_view.py     the settings window
 │       ├── state.py             navigation, filters, settings and animation clock (no SDL)
 │       ├── input_map.py         keyboard / gamepad → actions (no SDL)
@@ -743,14 +912,28 @@ Validated on a real RG40XX-H with KNULLI:
   `/usr/share/emulationstation/es_input.cfg` on the console, the KNULLI wiki
   (Play → Basic Inputs) and the event log of a press of each button.
 
+The three phases added since (scan progress, change summary, X/Y and L2/R2
+and the Health tab; per-ROM data, the Profile tab and the text report;
+battery and clock chips and the idle exit) were verified on a PC only: 381
+unit tests and headless previews. Nothing of them has been run on the console
+yet.
+
 Not yet validated on the console (pending):
 
-- The settings window: the fifth tab, the four rows, and saving when the tab
+- The settings window: the seventh tab, the six rows, and saving when the tab
   is left and when the app exits.
 - The five themes and the five languages, including the text that does not
   fit.
 - The A and B bindings of the Settings tab, with `ROM_DASHBOARD_INPUT_LOG`
   enabled.
+- The X (sort), Y (filter) and L2 / R2 (page) actions, and the trigger axes
+  of the GameController and generic profiles. The ids of X, Y, L2 and R2 come
+  from `es_input.cfg`; nothing bound to them has been checked on the device.
+- The Health and Profile tabs, on a real library.
+- The text report, from the Settings tab and with `--scan-only --report`.
+- The battery and clock chips of the header.
+- The idle exit.
+- The scan progress and the change summary on a real scan.
 
 ## Credits
 

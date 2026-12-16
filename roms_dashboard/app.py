@@ -151,6 +151,9 @@ class DashboardApp:
         if worker is None or self._worker_handled or not worker.finished:
             return
         self._worker_handled = True
+        # A finished scan restarts the idle timer, so its result stays on
+        # screen for a full timeout however long the scan took.
+        self._last_input = time.monotonic()
         self.state.scanning = False
         self.state.scan_done = 0
         self.state.scan_total = 0
@@ -195,8 +198,9 @@ class DashboardApp:
     def _check_idle_exit(self, now: float) -> None:
         """Leave the app after the configured time without input.
 
-        A running scan postpones the exit; finishing a scan does not
-        reset the timer.
+        A running scan postpones the exit, and a finished scan restarts the
+        timer (see check_worker), so the user gets a full timeout to look at
+        the result of a scan that took longer than the timeout.
         """
         timeout = self.state.settings.idle_timeout
         if not self.idle_exit or self._no_quit or timeout <= 0:

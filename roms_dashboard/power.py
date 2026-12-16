@@ -32,7 +32,8 @@ def read_battery(root: str | os.PathLike = DEFAULT_POWER_SUPPLY) -> Battery | No
     """
     try:
         names = sorted(os.listdir(root))
-    except OSError:
+    except (OSError, ValueError):
+        # ValueError: the root holds an embedded NUL byte, which no path can.
         return None
     for name in names:
         if "bat" not in name.lower():

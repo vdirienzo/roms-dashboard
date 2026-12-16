@@ -98,6 +98,9 @@ class ReadBatteryTests(unittest.TestCase):
         self.assertIsNone(read_battery(root))
         self.assertIsNone(read_battery(self.supply("empty")))
 
+    def test_root_with_an_embedded_nul_byte_gives_none(self):
+        self.assertIsNone(read_battery(os.path.join(self.root, "nul\0byte")))
+
     def test_missing_root_gives_none(self):
         self.assertIsNone(read_battery(os.path.join(self.root, "nope")))
         plain = Path(self.root) / "file"

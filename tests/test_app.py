@@ -123,6 +123,30 @@ class TickingBackend:
         self.logs.append(message)
 
 
+class SlowWorker:
+    """A fake worker that finishes once the fake clock has moved past a point.
+
+    It stands in for a scan that takes longer than the idle timeout, which
+    the app must survive: the result has to stay on screen afterwards.
+    """
+
+    def __init__(self, clock, finish_after, snapshot):
+        self.clock = clock
+        self.finish_after = finish_after
+        self.snapshot = snapshot
+        self.error = None
+        self.started = False
+        self.progress_done = 0
+        self.progress_total = 0
+
+    @property
+    def finished(self):
+        return self.clock.elapsed >= self.finish_after
+
+    def start(self):
+        self.started = True
+
+
 class ScanWorkerTests(unittest.TestCase):
     def test_worker_scans_in_background_and_reports_error(self):
         with tempfile.TemporaryDirectory() as td:
@@ -452,16 +476,55 @@ class DashboardAppTests(unittest.TestCase):
 
     def test_idle_exit_does_not_fire_while_scanning(self):
         clock = FakeClock()
+        worker = FakeWorker(
+            snapshot=Snapshot(
+                systems=[SystemStats(name="gb", display_name="Game Boy", games=3)]
+            )
+        )
         with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
             state = self.make_state(settings=Settings(idle_timeout=60))
-            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            app = DashboardApp(
+                state, FakeBackend([]), Canvas(640, 480, state.theme.bg), worker=worker
+            )
             clock.advance(600)  # far past the timeout
-            state.scanning = True
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)  # a running scan postpones the exit
+            worker.finished = True
+            app.check_worker()  # the scan ended: the timer restarts
+            app._check_idle_exit(clock.value)
+            self.assertTrue(app.running)  # no exit at once
+            clock.advance(59)
             app._check_idle_exit(clock.value)
             self.assertTrue(app.running)
-            state.scanning = False  # the scan ended: the timer did not restart
+            clock.advance(1)
             app._check_idle_exit(clock.value)
-            self.assertFalse(app.running)
+            self.assertFalse(app.running)  # one timeout after the scan ended
+
+    def test_run_restarts_the_idle_timer_when_a_long_scan_finishes(self):
+        timeout = 60
+        clock = FakeClock()
+        worker = SlowWorker(
+            clock,
+            finish_after=timeout + 10.0,  # the scan outlives the timeout
+            snapshot=Snapshot(
+                systems=[SystemStats(name="gb", display_name="Game Boy", games=3)]
+            ),
+        )
+        state = self.make_state(settings=Settings(idle_timeout=timeout))
+        backend = TickingBackend(clock, step=10.0, max_polls=40)
+        with mock.patch("roms_dashboard.app.time", FakeTime(clock)):
+            app = DashboardApp(
+                state, backend, Canvas(640, 480, state.theme.bg), worker=worker
+            )
+            app.run()
+        self.assertFalse(app.running)
+        self.assertFalse(state.scanning)
+        self.assertEqual([s.name for s in state.snapshot.systems], ["gb"])
+        # The scan ends on the 7th poll, at 70 s: the app keeps running on
+        # that frame and leaves one timeout later, at 130 s (the 14th poll).
+        self.assertEqual(backend.polls, 14)
+        self.assertIn(f"idle exit after {timeout}s", backend.logs)
+        self.assertFalse(any(log.startswith("action=quit") for log in backend.logs))
 
     def test_idle_exit_does_not_fire_with_a_zero_timeout(self):
         clock = FakeClock()
