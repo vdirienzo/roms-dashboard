@@ -1,0 +1,634 @@
+# roms-dashboard — ROM dashboard for the RG40XX-H (KNULLI)
+
+![ROMs Dashboard on the RG40XX-H](assets/roms-dashboard.png)
+
+A read-only dashboard that runs **on the console itself** and shows what is in
+the ROM library: how many ROMs each system has, how much space they take, how
+full `/userdata` is and how complete the scraping is (images and descriptions
+in `gamelist.xml`). It is launched from **EmulationStation → Tools** with the
+gamepad.
+
+- **No extra software on the console.** It uses the stock `python3` and
+  `libSDL2` through `ctypes`: no `pip`, no compilation, no packages.
+- **Read-only.** ROMs, gamelists and media are never modified. The only file
+  the app writes is its own cache.
+- **Readable from the couch.** 640×480 cyberpunk-neon interface with large
+  type, animated bars and a coverage donut, driven with the built-in pad.
+- **Also runs on a PC** with demo data and a keyboard, and headless for
+  diagnostics.
+
+## Table of contents
+
+- [Features](#features)
+- [Controls](#controls)
+- [What it measures](#what-it-measures)
+- [Cache and background scan](#cache-and-background-scan)
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Installing on the console](#installing-on-the-console)
+- [Using it](#using-it)
+- [Tests](#tests)
+- [Troubleshooting](#troubleshooting)
+- [Project structure](#project-structure)
+- [Install guide for AI agents](#install-guide-for-ai-agents)
+- [Validation notes](#validation-notes)
+- [Credits](#credits)
+
+## Features
+
+### Four views
+
+L1 / R1 (or left / right) switch between four views; the selection wraps
+around. The footer shows the keys available in the current view and the view
+number.
+
+| View | What it answers |
+|---|---|
+| **Overview** | How many ROMs do I have, how much space is left, how well scraped is the library? |
+| **Systems** | What is in each system? |
+| **Storage** | What is taking up the space? |
+| **Scraping** | What is missing from the metadata? |
+
+#### Overview
+
+- **KPI cards**: total ROMs (with the number of systems), systems with ROMs,
+  total ROM size and free space on `/userdata` (with its share of the total;
+  it turns amber from 90 % used).
+- **Scrape coverage**: a donut with the share of ROMs that have an image, and
+  bars for *With image* and *With description* (percentage and `n of N`).
+- **Space on /userdata**: used of total, used percentage, free space, a usage
+  bar (amber from 90 %) and the number of gamelist entries and unlisted ROMs.
+- **Systems with most ROMs**: the top 5, with bars relative to the largest.
+
+#### Systems
+
+- **Left**: one row per system with a bar and the ROM count, and a scrollbar.
+- **Right**: details of the selected system: display name, folder name (marked
+  «not configured» when the folder is not in `es_systems.cfg`), ROM count and
+  size, image and description coverage, **unlisted** ROMs, **ghosts** and the
+  four most common extensions with their size.
+
+#### Storage
+
+- **Top**: used, total, free and used percentage of `/userdata`.
+- **Left**: size by system, largest first, with a scrollbar.
+- **Right**: the selected system with its four largest extensions by size.
+
+#### Scraping
+
+- **Top**: global image and description coverage (percentage and `n of N`).
+- **Bottom**: coverage by system, worst image coverage first, with one bar
+  for images and one for descriptions per row.
+
+### Status and feedback
+
+- The status chip in the header shows `SCANNING` (pulsing), `SYNCED HH:MM`
+  (time of the data on screen), `SCAN ERROR` or `NO DATA`.
+- Bars and the donut grow with an eased, staggered animation when the app
+  starts, when the view changes and when new data arrives. Moving the selection
+  only refreshes the detail panel; it does not replay the animation.
+- Labels are in English; numbers use Spanish formatting (`15.295`, `91,8 GB`).
+  Text that does not fit is cut with an ellipsis.
+
+## Controls
+
+| Action | Gamepad | Keyboard (PC) | Available in |
+|---|---|---|---|
+| Switch view | L1 / R1, D-pad left / right, stick left / right | ← / → | all views |
+| Move selection | D-pad up / down, stick up / down | ↑ / ↓ | Systems, Storage, Scraping |
+| Exit to EmulationStation | Start or Select | Esc or Q | all views |
+
+The face buttons (**A, B, X, Y**) are intentionally unbound: the sort,
+extension-filter and scraping-filter options were removed until their
+behaviour is defined again. The footer keycaps only show what is bound.
+
+### How input is handled
+
+SDL2 can report a pad through two event streams at once: the raw joystick
+stream and the game-controller stream. EmulationStation sets
+`SDL_GAMECONTROLLERCONFIG` when it launches an app, so on the RG40XX-H the
+built-in pad is exposed as a GameController; outside EmulationStation (an SSH
+shell, for example) it is only a raw joystick.
+
+- The backend opens **one** device: the first GameController if SDL knows one,
+  otherwise joystick 0. Only events from that stream are handled; events from
+  the other stream are ignored. One physical press is therefore exactly one
+  action.
+- **Labels vs positions**: KNULLI names the face buttons by direction, not by
+  the printed label (knulli.org → Play → Basic Inputs). The printed **A** is
+  the *east* button, which SDL's GameController API reports as **B** (button
+  1); printed B is south = SDL A (0); printed X is north = SDL Y (3); printed
+  Y is west = SDL X (2). Raw ids of the RG40XX-H, from
+  `/usr/share/emulationstation/es_input.cfg` (block "Anbernic RG40XX-H
+  Controller") and measured on the console: printed A = 3, B = 4, X = 6,
+  Y = 5, L1 = 7, R1 = 8, Select = 9, Start = 10, Function = 11, L3 = 12,
+  L2 = 13, R2 = 14, R3 = 15; D-pad = hat 0; left stick = axes 0/1.
+- **GameController mapping** (standard SDL): Back (4) and Start (6) exit,
+  L1 / R1 (9 / 10) switch view, D-pad (11–14) moves, left stick (axes 0/1,
+  threshold 16000 of ±32767). Face buttons 0–3 are unbound.
+- **Raw joystick, Anbernic profile** (device name contains `anbernic` or
+  `rg40xx`): L1 = 7, R1 = 8, Select = 9, Start = 10, D-pad = hat 0, left stick
+  = axes 0/1. Face buttons 3–6 are unbound.
+- **Raw joystick, generic profile** (SDL controller button order): 4 / 6 =
+  Back / Start, 9 / 13 = L1 / D-pad left, 10 / 14 = R1 / D-pad right,
+  11 / 12 = D-pad up / down, hat 0, axes 0/1 and 6/7.
+- **Bounce protection**: the same action from the same control within 80 ms is
+  dropped; an axis fires only when it crosses the threshold (holding the stick
+  does not repeat); keyboard auto-repeat is ignored.
+- If no pad was open when one is connected, it is picked up automatically.
+
+### Input diagnostics
+
+| Variable | Effect |
+|---|---|
+| `ROM_DASHBOARD_INPUT_LOG=/path/to/log` | Appends every raw SDL event and the action it produced, plus a `start …` block with the SDL version, the `SDL_*` variables, the devices found and the stream in use. |
+| `ROM_DASHBOARD_NO_QUIT=1` | Keeps the app running when a quit action arrives, so a whole button sequence can be recorded in one run. |
+
+The log also contains one `action=… tab=… selected=… sort=… ext=… scrape=…`
+line per action, and notes such as `ignored-raw`, `ignored-controller`,
+`repeat-guard` and `axis-repeat`. Both variables are unset by default and
+nothing is written unless they are set.
+
+## What it measures
+
+### Sources
+
+Everything is read-only against the console's local sources:
+
+| Source | Used for |
+|---|---|
+| `/userdata/roms/<system>/` | game entries and their sizes |
+| `/userdata/roms/<system>/gamelist.xml` | scraping coverage |
+| `/usr/share/emulationstation/es_systems.cfg` | display name and valid extensions per system |
+| `statvfs('/userdata')` | total, used and free space |
+
+### Counting rules
+
+1. A **system** is a visible folder under `/userdata/roms`. Folders starting
+   with `.` are skipped, and systems with no games are left out.
+2. Inside a system these entries are **never games**: `gamelist.xml`,
+   `gamelist.xml.*`, `_info.txt`, `images`, `videos`, `manuals`,
+   `downloaded_images`, `media`, `music`, `screenshots` (case-insensitive)
+   and anything starting with `.`.
+3. **Configured system** (present in `es_systems.cfg`): a file is a game only
+   if its extension is one of the system's. A folder is a game if its own name
+   ends with a valid extension (`Game.zip/`) or if it contains at least one
+   file with a valid extension; its size is the sum of every file inside it.
+4. **Not configured system**: every file is a game (files without extension
+   are counted as `sin-ext`) and every folder is a game with the extension
+   `carpeta`. The view marks it «not configured».
+5. **Size** is the apparent size of the files (`st_size`), not the space they
+   occupy on disk.
+6. **`gamelist.xml`**: `<game>` entries are counted. Each `<path>` is
+   URL-decoded, resolved relative to the system folder and matched to the ROM
+   by its first path component (the file name, or the folder name for folder
+   games). A ROM *has an image* or *a description* when its entry has a
+   non-empty `<image>` or `<desc>`.
+7. **Unlisted** = ROMs on disk with no entry. **Ghosts** = entries whose ROM
+   is not on disk.
+8. **Storage**: total = `f_blocks × f_frsize`, free = `f_bavail × f_frsize`
+   (what `df` shows as available), used = total − free.
+9. **Problems** (unreadable folder, malformed gamelist, unreadable
+   `es_systems.cfg`) are kept as warnings in the snapshot. `--scan-only`
+   prints them to stderr and the UI keeps working with what it could read.
+
+### Derived variables
+
+- **Per system**: ROMs, size, count and size per extension, gamelist entries,
+  ROMs with image, with description, unlisted, missing image, missing
+  description, ghosts, image percentage and description percentage.
+- **Totals**: the sums of the above, systems with ROMs, ROM size, storage
+  total / used / free / used percentage, and global image and description
+  coverage.
+
+### Filters and sorting
+
+The sort and filter options are currently **disabled**: no button is bound to
+them and the views do not advertise them. Systems is listed by ROMs (most
+first) and Scraping by coverage (worst image coverage first); the selection is
+remembered per view. The `cycle_sort`, `cycle_extension`, `clear_extension`
+and `cycle_scrape_filter` helpers of `DashboardState` stay available for a
+future definition.
+
+## Cache and background scan
+
+- **Cache file**: `/userdata/system/tools/roms-dashboard/cache.json`
+  (override with `--cache` or `ROM_DASHBOARD_CACHE`; `--no-cache` disables it).
+- **At start** the app loads the cache, if any, so the screen is filled
+  immediately, and starts a scan in a background thread. The status chip shows
+  `SCANNING` meanwhile.
+- **When the scan finishes** the new snapshot replaces the old one, the bars
+  animate, the chip shows `SYNCED HH:MM` and the cache is written.
+- **If the scan fails** the previous data stays on screen and the chip shows
+  `SCAN ERROR`.
+- **First run without cache**: the chip shows `NO DATA` and the views are
+  empty until the scan finishes.
+- The cache is a JSON snapshot (schema version 1) written atomically
+  (temporary file, `fsync`, rename), so an interrupted write cannot corrupt
+  it. A corrupt or unreadable cache is ignored.
+
+## How it works
+
+### Layers
+
+Each layer only depends on the ones to its left:
+
+```
+scanner.py ──► model.Snapshot ──► aggregate.py ──► ui/state.py ──► ui/views.py ──► ui/canvas.py ──► ui/sdl.py
+(read-only I/O)   (plain data)    (totals, sort,   (navigation,     (drawing)        (RGB buffer)     (ctypes SDL2)
+                                    filters)         selection)
+```
+
+`scanner` only reads the filesystem, `model` is plain dataclasses with JSON
+serialization, `aggregate` is pure functions, `state` holds the navigation,
+filters and animation clock, `views` draws, `canvas` is a software RGB
+framebuffer and `sdl` blits it to the window and polls events. Everything
+except `sdl` runs without SDL, which is what makes headless previews and the
+tests possible.
+
+### Rendering and animation
+
+- The interface is drawn in software on a 640×480 RGB buffer. There are no
+  image files and no TTF at runtime: the bitmap font is embedded, compressed,
+  in `font_data.py` (five sizes: small, normal, bold, title, huge).
+- The static layer (background, header, tabs, panels, text, empty bars) is
+  cached per state. During an animation only the bar fills and the donut are
+  redrawn on top of that cached layer, which keeps the animation cheap on the
+  console's CPU.
+- Each bar grows with an ease-out curve over 520 ms, with staggered delays;
+  the whole animation window is 900 ms.
+- The buffer is scaled to the window, so it fills the screen in fullscreen.
+
+### App loop
+
+- The app redraws only when something changed. It waits for input with a
+  timeout of 16 ms while animating, 50 ms while scanning and 120 ms when idle.
+- The scan runs in a daemon thread; the loop checks it after every batch of
+  input and swaps the snapshot in when it is ready.
+- Exiting returns to EmulationStation.
+
+## Requirements
+
+**Console**
+
+- Anbernic RG40XX-H with KNULLI (validated). Other KNULLI / Batocera
+  handhelds should work with the generic mappings, but have not been tested.
+- EmulationStation with a system for `.sh` scripts (Tools).
+- `python3` 3.9 or newer and `libSDL2`, both part of the stock system. No
+  `pip`, no build tools and no network are needed on the console.
+
+**PC, to install**: `bash`, `ssh`, `rsync` and `setsid` (util-linux).
+
+**PC, to develop**: `python3` 3.9 or newer; `libSDL2` only for the windowed
+UI; Pillow only to regenerate the font.
+
+## Installing on the console
+
+Turn on the console's Wi-Fi first (it is off by default) and note its IP
+address (EmulationStation → Network settings).
+
+### Automatic installation (recommended)
+
+From the repository root, the folder that contains
+`install-roms-dashboard.sh`:
+
+```bash
+./install-roms-dashboard.sh --dry-run   # prints what it would do
+./install-roms-dashboard.sh             # installs and restarts EmulationStation
+```
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Print the plan and exit without touching the console. |
+| `--no-restart` | Do not restart EmulationStation (the entry appears after the next restart). |
+| `-h`, `--help` | Show usage. |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ANBERNIC_HOST` | `192.0.2.10` | Console IP address (example) |
+| `ANBERNIC_USER` | `root` | SSH user |
+| `ANBERNIC_PASS` | `example-only` | SSH password of the console (example value) |
+
+The script logs in with the password without prompting, and it is safe to run
+again: it overwrites the app, keeps `cache.json` and updates the menu entry
+in place.
+
+What the installer does:
+
+1. Checks that the console answers over SSH.
+2. Copies `roms-dashboard/` to `/userdata/system/tools/roms-dashboard/`
+   (excluding `__pycache__`, `*.pyc`, `cache.json` and `tools/`) and marks
+   `run.sh` and `main.py` executable.
+3. Finds the EmulationStation system for `.sh` scripts in `es_systems.cfg`
+   (prefers Tools, then Ports, then Emulators; falls back to
+   `/userdata/roms/tools`).
+4. Removes the old launcher in Ports, if any.
+5. Writes the launcher `ROMs Dashboard.sh` and copies the screenshot to
+   `images/roms-dashboard-v2.png` (a versioned name, so EmulationStation does
+   not reuse a cached image).
+6. Creates or updates the `<game>` entry in that system's `gamelist.xml`
+   (name, description, image), with a timestamped backup next to the file.
+7. Checks that the app imports on the console.
+8. Restarts EmulationStation.
+
+Then open **Tools** in EmulationStation and launch **ROMs Dashboard** with A.
+
+### Manual installation
+
+Use this when the installer cannot run (no `rsync`, only this folder
+available). The commands are run on the PC; they ask for the console
+password.
+
+```bash
+HOST=192.0.2.10                     # console IP (example)
+SRC=/path/to/anbernic/roms-dashboard # this folder (contains main.py and assets/)
+APP=/userdata/system/tools/roms-dashboard
+TOOLS=/userdata/roms/tools           # the .sh scripts system (Tools)
+```
+
+**1. Copy the application**
+
+```bash
+ssh root@$HOST "mkdir -p '$APP'"
+rsync -rt --whole-file --no-perms --no-owner --no-group \
+  --exclude '__pycache__' --exclude '*.pyc' --exclude 'cache.json' --exclude 'tools' \
+  "$SRC/" "root@$HOST:$APP/"
+ssh root@$HOST "chmod +x '$APP/run.sh' '$APP/main.py'"
+```
+
+Without `rsync`: `scp -r "$SRC" "root@$HOST:/userdata/system/tools/"`, then
+delete `__pycache__`, `tools` and `cache.json` inside the copied folder on
+the console.
+
+**2. Create the launcher**
+
+```bash
+ssh root@$HOST 'sh -s' <<REMOTE
+set -e
+mkdir -p "$TOOLS/images"
+cat > "$TOOLS/ROMs Dashboard.sh" <<'LAUNCHER'
+#!/bin/bash
+exec /userdata/system/tools/roms-dashboard/run.sh "\$@"
+LAUNCHER
+chmod +x "$TOOLS/ROMs Dashboard.sh"
+REMOTE
+```
+
+**3. Copy the screenshot**
+
+```bash
+scp "$SRC/assets/roms-dashboard.png" "root@$HOST:$TOOLS/images/roms-dashboard-v2.png"
+```
+
+**4. Add the entry to the Tools gamelist**
+
+```bash
+ssh root@$HOST "python3 - '$TOOLS'" <<'PY'
+import os, shutil, sys, time, xml.etree.ElementTree as ET
+
+base = sys.argv[1]
+gl = os.path.join(base, "gamelist.xml")
+try:
+    tree = ET.parse(gl)
+    root = tree.getroot()
+except (OSError, ET.ParseError):
+    tree = ET.ElementTree(ET.Element("gameList"))
+    root = tree.getroot()
+
+game = None
+for item in root.findall("game"):
+    if (item.findtext("path") or "").strip() == "./ROMs Dashboard.sh":
+        game = item
+        break
+if game is None:
+    game = ET.SubElement(root, "game")
+
+fields = [
+    ("path", "./ROMs Dashboard.sh"),
+    ("name", "ROMs Dashboard"),
+    ("desc", "A read-only information dashboard for the console's ROM library. "
+             "Shows ROM counts per system, storage used and free on /userdata, "
+             "file types, and scraping coverage (images and descriptions) with "
+             "charts, filters and gamepad navigation. Runs locally with Python "
+             "and SDL2; it never modifies ROMs, gamelists or media."),
+    ("image", "./images/roms-dashboard-v2.png"),
+    ("releasedate", "20261215T000000"),
+    ("developer", "Local"),
+    ("publisher", "Local"),
+    ("genre", "Utility"),
+    ("players", "1"),
+    ("lang", "en"),
+]
+for tag, value in fields:
+    node = game.find(tag)
+    if node is None:
+        node = ET.SubElement(game, tag)
+    node.text = value
+
+if os.path.isfile(gl):
+    shutil.copy2(gl, f"{gl}.bak-roms-dashboard-{time.strftime('%Y%m%d-%H%M%S')}")
+tmp = gl + ".tmp"
+ET.indent(tree, space="  ")
+tree.write(tmp, encoding="utf-8", xml_declaration=True)
+os.replace(tmp, gl)
+print("ok")
+PY
+```
+
+The script prints `ok`. It backs up the previous `gamelist.xml` next to it
+and replaces the file atomically. If the Tools system is not at
+`/userdata/roms/tools`, set `TOOLS` to the `<path>` of the system whose
+`<extension>` contains `sh` in `/usr/share/emulationstation/es_systems.cfg`.
+
+**5. Check that the app imports and the scanner works**
+
+```bash
+ssh root@$HOST "cd '$APP' && python3 -c 'import roms_dashboard.cli, roms_dashboard.ui.sdl; print(\"OK\")' && python3 main.py --scan-only --no-cache | head -2"
+```
+
+It must print `OK`, then a `ROMs: … | Systems: … | …` line and a `Storage: …`
+line.
+
+**6. Restart EmulationStation**
+
+```bash
+ssh root@$HOST 'knulli-es-swissknife --restart >/dev/null 2>&1 || /etc/init.d/S31emulationstation restart'
+```
+
+### Uninstalling
+
+The installation is self-contained: an app folder, a launcher, an image and
+one `<game>` entry.
+
+```bash
+ssh root@$HOST 'sh -s' <<'REMOTE'
+set -e
+TOOLS=/userdata/roms/tools
+rm -rf /userdata/system/tools/roms-dashboard
+rm -f "$TOOLS/ROMs Dashboard.sh" "$TOOLS/images/roms-dashboard-v2.png" "$TOOLS/images/roms-dashboard.png"
+python3 - "$TOOLS" <<'PY'
+import os, shutil, sys, time, xml.etree.ElementTree as ET
+
+gl = os.path.join(sys.argv[1], "gamelist.xml")
+if os.path.isfile(gl):
+    tree = ET.parse(gl)
+    root = tree.getroot()
+    for game in root.findall("game"):
+        if (game.findtext("path") or "").strip() == "./ROMs Dashboard.sh":
+            root.remove(game)
+    shutil.copy2(gl, f"{gl}.bak-roms-dashboard-{time.strftime('%Y%m%d-%H%M%S')}")
+    tmp = gl + ".tmp"
+    ET.indent(tree, space="  ")
+    tree.write(tmp, encoding="utf-8", xml_declaration=True)
+    os.replace(tmp, gl)
+PY
+knulli-es-swissknife --restart >/dev/null 2>&1 || /etc/init.d/S31emulationstation restart
+REMOTE
+```
+
+The `gamelist.xml.bak-roms-dashboard-*` backups can be deleted afterwards.
+
+## Using it
+
+### On the console
+
+Open **Tools** → **ROMs Dashboard** and press A. Inside the app, Start or
+Select return to EmulationStation (the face buttons do nothing for now). A
+headless check from a PC:
+
+```bash
+ssh root@192.0.2.10 'cd /userdata/system/tools/roms-dashboard && python3 main.py --scan-only'
+```
+
+### On a PC
+
+```bash
+cd roms-dashboard
+python3 main.py --demo --windowed                    # UI with sample data
+python3 main.py --demo --preview /tmp/roms-preview   # the 4 views as PPM, no SDL
+python3 main.py --scan-only --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
+python3 main.py --scan-only --json --no-cache --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
+```
+
+`python3 -m roms_dashboard` is equivalent to `python3 main.py`.
+
+### Command-line reference
+
+| Option | Effect |
+|---|---|
+| `--demo` | Use the built-in sample snapshot (33 systems). No scan, no cache. |
+| `--windowed` | 640×480 window instead of fullscreen. |
+| `--root DIR` | ROMs directory (default `/userdata/roms`). |
+| `--es-systems FILE` | Path to `es_systems.cfg` (default `/usr/share/emulationstation/es_systems.cfg`). |
+| `--userdata DIR` | Partition used for the storage figures (default `/userdata`). |
+| `--cache FILE` | Cache path (default `/userdata/system/tools/roms-dashboard/cache.json`, or `$ROM_DASHBOARD_CACHE`). |
+| `--no-cache` | Neither read nor write the cache. |
+| `--scan-only` | Scan without UI and print a summary. Writes the cache unless `--no-cache` or `--demo`. |
+| `--json` | With `--scan-only`, print the snapshot as JSON instead of the summary. |
+| `--preview DIR` | Render the four views as `tab0.ppm` … `tab3.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). |
+
+The exit code is 0 on success and 1 when the SDL2 UI cannot be opened.
+Warnings are printed to stderr.
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `ROM_DASHBOARD_CACHE` | Default cache path. |
+| `ROM_DASHBOARD_INPUT_LOG` | Log every SDL event and the action it produced. |
+| `ROM_DASHBOARD_NO_QUIT` | Ignore quit actions (for input diagnostics). |
+
+## Tests
+
+```bash
+cd roms-dashboard
+python3 -m unittest discover -s tests -t . -v
+```
+
+49 tests, standard library only, about one second. They cover the counting
+rules (extensions, folders, exclusions, gamelist matching, ghosts,
+warnings), the snapshot JSON and the atomic cache, totals, filters and
+sorting, the canvas primitives and number formatting, the navigation state,
+the rendering of every view (including empty and scanning states and the
+animation), the app loop with a fake backend, the input mappings of every
+profile and an SDL2 smoke test with the dummy video driver (skipped when
+`libSDL2` is not installed).
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `console does not respond at …` | Wi-Fi off, wrong IP or SSH unavailable | Turn on Wi-Fi, check the IP in EmulationStation → Network settings, set `ANBERNIC_HOST`. |
+| `the app did not import correctly on the console` | Incomplete copy, or Python older than 3.9 | Run the installer again; check `python3 --version`. |
+| The app exits at once with `could not open the SDL2 UI` | No display (started from an SSH shell) | Start it from EmulationStation; for a headless check use `--scan-only` or `--preview`. |
+| Empty views on the first run | No cache yet | Wait for the scan (`SCANNING` → `SYNCED`). |
+| `SCAN ERROR` in the status chip | `/userdata/roms` could not be read | Run `python3 main.py --scan-only --no-cache` over SSH and read the `WARNING:` lines. |
+| A button does the wrong thing or nothing | The pad is seen through the other stream or with other ids | Set `ROM_DASHBOARD_INPUT_LOG`, press the buttons and check `input_source` and the `action=` lines. |
+| The Tools entry shows the old screenshot | EmulationStation cached the image | Restart EmulationStation; the installer uses a versioned image name. |
+| The entry does not appear in Tools | EmulationStation was not restarted, or the `.sh` system is elsewhere | Restart EmulationStation; check the path the installer logged as `menu location`. |
+| A system shows «not configured» | The folder is not in `es_systems.cfg` | Expected for extra folders; it is still counted with heuristics. |
+
+## Project structure
+
+```
+roms-dashboard/
+├── README.md                    this file
+├── AGENTS.md                    install runbook for AI agents
+├── main.py                      entry point used by the EmulationStation launcher
+├── run.sh                       wrapper that sets the directory and runs python3
+├── assets/roms-dashboard.png    screenshot shown in the Tools menu
+├── roms_dashboard/
+│   ├── __main__.py              python3 -m roms_dashboard
+│   ├── model.py                 Snapshot / SystemStats, JSON, atomic cache
+│   ├── scanner.py               reads /userdata/roms, gamelists, es_systems.cfg, statvfs
+│   ├── aggregate.py             totals, filters, sorting, extensions
+│   ├── demo.py                  sample snapshot for --demo and previews
+│   ├── cli.py                   argparse and execution modes
+│   ├── app.py                   app loop and background scan thread
+│   └── ui/
+│       ├── canvas.py            RGB canvas and primitives (rect, text, donut, triangle)
+│       ├── font.py              bitmap font loader
+│       ├── font_data.py         embedded font data (generated by tools/gen_font.py)
+│       ├── format.py            number, size and percentage formatting
+│       ├── views.py             the four views drawn on the canvas
+│       ├── state.py             navigation, filters and animation clock (no SDL)
+│       ├── input_map.py         keyboard / gamepad → actions (no SDL)
+│       └── sdl.py               SDL2 backend through ctypes
+├── tests/                       unittest, no external dependencies
+└── tools/gen_font.py            regenerates the font (Pillow needed on PC only)
+```
+
+The installer `install-roms-dashboard.sh` and its helper `roms-lib.sh` live in
+the repository root, next to this folder.
+
+## Install guide for AI agents
+
+[AGENTS.md](AGENTS.md) is a runbook written for AI agents: preflight checks,
+the choice between the installer and the manual path, exact commands,
+verification criteria, rollback and the rules the agent must respect (the ROM
+library is read-only). To hand the job to an agent, say something like:
+
+> Read `roms-dashboard/AGENTS.md` and install the ROM dashboard on my console
+> at `<IP>`. Stop and ask me before anything that is not covered there.
+
+## Validation notes
+
+Validated on a real RG40XX-H with KNULLI:
+
+- Scan time of about 13 s for roughly 15,000 ROMs, and creation of the cache.
+- Fullscreen rendering with SDL2 on the Mali GPU, and framebuffer capture
+  with `fbgrab` (the screenshot above shows 15,295 ROMs across 62 systems).
+- The Tools menu entry, its screenshot and its gamelist description.
+- Input from the Tools entry with the event log enabled: every button, the
+  D-pad (including rapid taps) and the left stick produce exactly one action
+  per press.
+- The button ids were cross-checked against three independent sources:
+  `/usr/share/emulationstation/es_input.cfg` on the console, the KNULLI wiki
+  (Play → Basic Inputs) and the event log of a press of each button.
+
+## Credits
+
+The embedded bitmap font was generated from DejaVu Sans Mono (Bitstream Vera
+/ DejaVu license, permissive) with `tools/gen_font.py` and is stored
+compressed in `roms_dashboard/ui/font_data.py`. No third-party Python
+packages are used at runtime.

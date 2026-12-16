@@ -1,0 +1,167 @@
+"""Interactive application loop and background scanner orchestration."""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from . import scanner
+from .model import Snapshot, load_snapshot, save_snapshot
+from .ui import views
+from .ui.state import DashboardState
+
+DEFAULT_CACHE = "/userdata/system/tools/roms-dashboard/cache.json"
+
+
+def default_cache_path() -> str:
+    return os.environ.get("ROM_DASHBOARD_CACHE") or DEFAULT_CACHE
+
+
+class ScanWorker:
+    def __init__(self, roms_root: str, es_systems_path: str, userdata: str):
+        self.roms_root = roms_root
+        self.es_systems_path = es_systems_path
+        self.userdata = userdata
+        self.snapshot: Snapshot | None = None
+        self.error: BaseException | None = None
+        self.finished = False
+        self.started = False
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.started:
+            return
+        self.started = True
+        self._thread = threading.Thread(target=self._run, name="roms-scan", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            self.snapshot = scanner.scan(
+                roms_root=self.roms_root,
+                es_systems_path=self.es_systems_path,
+                userdata=self.userdata,
+            )
+        except BaseException as exc:  # noqa: BLE001 - report any scan failure to the UI
+            self.error = exc
+        finally:
+            self.finished = True
+
+
+class DashboardApp:
+    def __init__(
+        self,
+        state: DashboardState,
+        backend,
+        canvas,
+        worker: ScanWorker | None = None,
+        cache_path: str | None = None,
+    ):
+        self.state = state
+        self.backend = backend
+        self.canvas = canvas
+        self.worker = worker
+        self.cache_path = cache_path
+        self.running = True
+        self.dirty = True
+        self._worker_handled = False
+        # Diagnostic switches (see ui/sdl.py): log every action and optionally
+        # keep the loop alive so a full button sequence can be recorded.
+        self._no_quit = bool(os.environ.get("ROM_DASHBOARD_NO_QUIT"))
+        if worker is not None:
+            self.state.scanning = True
+            worker.start()
+        self.state.start_animation()
+
+    def _save_cache(self, snapshot: Snapshot) -> None:
+        if not self.cache_path:
+            return
+        try:
+            save_snapshot(self.cache_path, snapshot)
+        except OSError:
+            pass
+
+    def check_worker(self) -> None:
+        worker = self.worker
+        if worker is None or self._worker_handled or not worker.finished:
+            return
+        self._worker_handled = True
+        self.state.scanning = False
+        if worker.error is not None:
+            self.state.status_error = True
+            self.state.status_text = f"Scan error: {worker.error}"
+        elif worker.snapshot is not None:
+            self.state.update_snapshot(worker.snapshot)
+            self.state.status_error = False
+            self.state.status_text = ""
+            self.state.start_animation()
+            self._save_cache(worker.snapshot)
+        self.dirty = True
+
+    def _log(self, message: str) -> None:
+        logger = getattr(self.backend, "log", None)
+        if logger is not None:
+            logger(message)
+
+    def handle_action(self, action: str) -> None:
+        if action == "quit":
+            self._log(f"action=quit no_quit={self._no_quit}")
+            if not self._no_quit:
+                self.running = False
+            return
+        before_selected = self.state.selected
+        before = (
+            self.state.tab,
+            self.state.sort_key,
+            self.state.ext_filter,
+            self.state.scrape_filter,
+        )
+        self.state.handle_action(action)
+        after = (
+            self.state.tab,
+            self.state.sort_key,
+            self.state.ext_filter,
+            self.state.scrape_filter,
+        )
+        if after != before:
+            self.state.start_animation()
+        elif self.state.selected != before_selected:
+            # Moving inside the current deck updates the detail panel in place;
+            # it must not replay the bar-grow animation.
+            self.state.anim_started = None
+        self._log(
+            f"action={action} tab={self.state.tab} selected={self.state.selected}"
+            f" sort={self.state.sort_key} ext={self.state.ext_filter}"
+            f" scrape={self.state.scrape_filter}"
+        )
+        self.dirty = True
+
+    def run(self) -> None:
+        last_pulse = 0.0
+        was_animating = False
+        while self.running:
+            now = time.monotonic()
+            animating = self.state.is_animating(now)
+            if animating or was_animating:
+                self.dirty = True
+            was_animating = animating
+            if self.state.scanning and now - last_pulse >= 0.4:
+                self.dirty = True
+                last_pulse = now
+            if self.dirty:
+                views.render_dashboard(self.canvas, self.state, now=now)
+                self.backend.present(self.canvas)
+                self.dirty = False
+            if animating:
+                timeout = 16
+            elif self.state.scanning:
+                timeout = 50
+            else:
+                timeout = 120
+            actions = self.backend.poll_events(timeout)
+            for action in actions:
+                self.handle_action(action)
+                if not self.running:
+                    break
+            self.check_worker()
