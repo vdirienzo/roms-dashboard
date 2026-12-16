@@ -46,26 +46,26 @@ def key_to_action(sym: int) -> str | None:
 # SDL's GameController API reports as B (button 1); printed B is SOUTH = SDL A
 # (button 0); printed X is NORTH = SDL Y (button 3); printed Y is WEST = SDL X
 # (button 2). X and Y stay unbound.
+#
+# A raw joystick without a game-controller mapping reports its buttons in the
+# same order, so the generic raw profile reads this table too: every binding is
+# defined once and the two paths cannot drift apart.
+_SDL_BUTTON_ACTIONS = {
+    0: "back",  # printed B
+    1: "accept",  # printed A
+    4: "quit",  # Back/Select
+    6: "quit",  # Start
+    9: "prev_view",  # L1
+    10: "next_view",  # R1
+    11: "up",  # D-pad up
+    12: "down",  # D-pad down
+    13: "left",  # D-pad left
+    14: "right",  # D-pad right
+}
+
+
 def controller_button_to_action(button: int) -> str | None:
-    if button in (4, 6):  # Back/Select, Start
-        return "quit"
-    if button == 0:  # printed B
-        return "back"
-    if button == 1:  # printed A
-        return "accept"
-    if button == 9:  # L1
-        return "prev_view"
-    if button == 10:  # R1
-        return "next_view"
-    if button == 11:  # D-pad up
-        return "up"
-    if button == 12:  # D-pad down
-        return "down"
-    if button == 13:  # D-pad left
-        return "left"
-    if button == 14:  # D-pad right
-        return "right"
-    return None
+    return _SDL_BUTTON_ACTIONS.get(button)
 
 
 # SDL_GameControllerAxis values (left stick only; triggers/right stick unused).
@@ -110,26 +110,8 @@ def joystick_button_to_action(button: int, profile: str = "generic") -> str | No
             10: "quit",  # Start
         }.get(button)
     # Generic raw joystick that follows the SDL controller button order:
-    # SDL A (0) is the printed B, SDL B (1) is the printed A.
-    if button in (4, 6):  # Back/Select, Start
-        return "quit"
-    if button == 0:
-        return "back"
-    if button == 1:
-        return "accept"
-    if button == 9:  # L1
-        return "prev_view"
-    if button == 10:  # R1
-        return "next_view"
-    if button == 11:  # D-pad up
-        return "up"
-    if button == 12:  # D-pad down
-        return "down"
-    if button == 13:  # D-pad left
-        return "left"
-    if button == 14:  # D-pad right
-        return "right"
-    return None
+    # the printed A/B swap is documented on _SDL_BUTTON_ACTIONS.
+    return _SDL_BUTTON_ACTIONS.get(button)
 
 
 # Raw SDL hat values (bitmask): up=1, right=2, down=4, left=8.
