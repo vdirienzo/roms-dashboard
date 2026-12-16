@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import time
 from dataclasses import asdict, dataclass, field, fields
+
+from .atomic import atomic_write_text
 
 SCHEMA_VERSION = 1
 
@@ -71,19 +72,7 @@ class Snapshot:
 
 def save_snapshot(path: str | os.PathLike, snapshot: Snapshot) -> None:
     """Write the cache atomically; a failed write must not corrupt the old one."""
-    path = os.fspath(path)
-    parent = os.path.dirname(path) or "."
-    os.makedirs(parent, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".cache-", suffix=".json", dir=parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(snapshot.to_json())
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    atomic_write_text(path, snapshot.to_json(), ".cache-")
 
 
 def load_snapshot(path: str | os.PathLike) -> Snapshot | None:

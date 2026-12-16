@@ -127,7 +127,7 @@ class SaveSettingsTests(unittest.TestCase):
             path = os.path.join(td, "settings.json")
             save_settings(path, Settings(language="it"))
             with mock.patch(
-                "roms_dashboard.settings.os.replace", side_effect=OSError("boom")
+                "roms_dashboard.atomic.os.replace", side_effect=OSError("boom")
             ):
                 with self.assertRaises(OSError):
                     save_settings(path, Settings(language="de"))
