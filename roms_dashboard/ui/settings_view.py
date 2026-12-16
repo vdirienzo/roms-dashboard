@@ -1,4 +1,4 @@
-"""The settings window: sync control, language and theme (no SDL imports)."""
+"""The settings window: toggles, actions, dropdowns and header chips (no SDL)."""
 
 from __future__ import annotations
 

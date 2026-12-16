@@ -256,6 +256,14 @@ class SettingsViewTests(unittest.TestCase):
         self.assertNotIn("Deutsch", texts)
 
     def test_dropdown_fits_inside_the_panel_in_every_theme_and_language(self):
+        font = get_font("normal")
+
+        def lowest_row(call: dict) -> int:
+            extents = [
+                font.glyph(ch).yoff + font.glyph(ch).height for ch in call["text"]
+            ]
+            return call["y"] + max(extents, default=0)
+
         for theme in THEME_NAMES:
             for language in LANGUAGES:
                 state = make_state(settings=Settings(theme=theme, language=language))
@@ -263,17 +271,41 @@ class SettingsViewTests(unittest.TestCase):
                 for row in ("language", "theme", "idle_timeout"):
                     state.settings_row = SETTINGS_ROWS.index(row)
                     state.handle_action("accept")
+                    options = state.settings_dropdown_options()
+                    pop_w = min(320, (views.WIDTH - 2 * views.MARGIN) - 80)
+                    pop_h = (
+                        settings_view.DROPDOWN_HEAD_H
+                        + len(options) * settings_view.DROPDOWN_OPTION_H
+                        + 8
+                    )
+                    pop_x = views.MARGIN + ((views.WIDTH - 2 * views.MARGIN) - pop_w) // 2
+                    pop_y = views.TOP + max(10, ((views.BOTTOM - views.TOP) - pop_h) // 2)
+                    self.assertGreaterEqual(pop_y, views.TOP, f"{theme}/{language}/{row}")
+                    self.assertLessEqual(pop_y + pop_h, views.BOTTOM, f"{theme}/{language}/{row}")
                     canvas = Canvas(640, 480, state.theme.bg)
                     calls = drawn_settings(canvas, state)
-                    labels = [
+                    option_calls = [
                         call
                         for call in calls
-                        if call["y"] > views.TOP
-                        and call["y"] < views.BOTTOM
-                        and call["x"] >= views.MARGIN
-                        and call["x"] <= views.WIDTH - views.MARGIN
+                        if pop_x + 8 <= call["x"] < pop_x + pop_w
+                        and call["y"] >= pop_y
                     ]
-                    self.assertGreater(len(labels), len(SETTINGS_ROWS), f"{theme}/{language}/{row}")
+                    self.assertEqual(
+                        len(option_calls),
+                        len(options) + 1,  # title plus one line per option
+                        f"{theme}/{language}/{row}",
+                    )
+                    for call in option_calls:
+                        self.assertLessEqual(
+                            call["x"] + canvas.text_width(call["text"], call["font"]),
+                            pop_x + pop_w - 8,
+                            f"{theme}/{language}/{row}: {call['text']}",
+                        )
+                        self.assertLessEqual(
+                            lowest_row(call),
+                            pop_y + pop_h - 2,
+                            f"{theme}/{language}/{row}: {call['text']}",
+                        )
                     state.handle_action("back")
                     self.assertIsNone(state.settings_dropdown)
 

@@ -1,4 +1,4 @@
-"""User settings (language, theme, sync on start, idle exit) and their persistence."""
+"""User settings (language, theme, sync on start, idle exit, header chips) and persistence."""
 
 from __future__ import annotations
 

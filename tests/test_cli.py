@@ -500,7 +500,7 @@ class CliTests(unittest.TestCase):
         self.assertTrue(self._built_app([]).kwargs["idle_exit"])
         self.assertFalse(self._built_app(["--demo"]).kwargs["idle_exit"])
 
-    def _preview_states(self, td, battery):
+    def _preview_states(self, td, battery, settings=None):
         """The states _render_preview() builds, with a fixed battery reading."""
         states = []
         real_render = cli.views.render_dashboard
@@ -513,23 +513,46 @@ class CliTests(unittest.TestCase):
             "roms_dashboard.cli.views.render_dashboard", record
         ), mock.patch(
             "roms_dashboard.cli.power.read_battery", return_value=battery
-        ), contextlib.redirect_stdout(io.StringIO()):
+        ) as read, contextlib.redirect_stdout(io.StringIO()):
             cli._render_preview(
-                cli.build_demo_snapshot(), td, Settings(), {}, sync_enabled=False
+                cli.build_demo_snapshot(),
+                td,
+                Settings() if settings is None else settings,
+                {},
+                sync_enabled=False,
             )
-        return states
+        return states, read
+
+    def test_preview_states_do_not_sample_hidden_chips(self):
+        with tempfile.TemporaryDirectory() as td:
+            states, read = self._preview_states(td, Battery(42, True))
+            self.assertEqual(len(states), len(TABS))
+            self.assertEqual(read.call_count, 0)
+            for state in states:
+                self.assertEqual(state.clock, "")
+                self.assertIsNone(state.battery)
 
     def test_preview_states_carry_the_clock_and_the_battery(self):
         with tempfile.TemporaryDirectory() as td:
-            states = self._preview_states(td, Battery(42, True))
+            states, read = self._preview_states(
+                td,
+                Battery(42, True),
+                Settings(show_battery=True, show_clock=True),
+            )
             self.assertEqual(len(states), len(TABS))
+            self.assertEqual(read.call_count, len(TABS))
             for state in states:
                 self.assertEqual(state.clock, time.strftime("%H:%M"))
                 self.assertEqual(state.battery, Battery(42, True))
 
     def test_preview_states_have_no_battery_without_one(self):
         with tempfile.TemporaryDirectory() as td:
-            for state in self._preview_states(td, None):
+            states, _ = self._preview_states(
+                td,
+                None,
+                Settings(show_battery=True, show_clock=True),
+            )
+            for state in states:
                 self.assertEqual(state.clock, time.strftime("%H:%M"))
                 self.assertIsNone(state.battery)
 

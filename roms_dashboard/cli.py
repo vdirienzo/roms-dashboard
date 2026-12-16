@@ -112,10 +112,13 @@ def _render_preview(
             sync_enabled=sync_enabled,
         )
         state.set_tab(tab)
-        # The preview shows what the console shows: same clock, same battery
-        # (no battery chip on a machine without a battery).
-        state.clock = time.strftime("%H:%M")
-        state.battery = power.read_battery()
+        # The preview shows what the console shows: sample the clock and the
+        # battery only when their chips are enabled (no battery chip on a
+        # machine without a battery).
+        if state.settings.show_clock:
+            state.clock = time.strftime("%H:%M")
+        if state.settings.show_battery:
+            state.battery = power.read_battery()
         canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
         views.render_dashboard(canvas, state)
         path = os.path.join(directory, f"tab{tab}.ppm")
