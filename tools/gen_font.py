@@ -18,7 +18,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "roms_dashboard" / "ui" / "font_data.py"
 
-CHARS = "".join(chr(c) for c in range(32, 127)) + "áéíóúüñÁÉÍÓÚÜÑ¿¡ºª°·…—–«»€£¥©®™±×÷≤≥"
+# ASCII, Latin-1 Supplement and Latin Extended-A (what the five languages
+# need), the punctuation the UI draws, and the narrow no-break space used as
+# the French thousands separator.
+CHARS = (
+    "".join(chr(c) for c in range(32, 127))
+    + "".join(chr(c) for c in range(0xA0, 0x180))
+    + "€…—–™≤≥\u202f"
+)
 
 STYLES = {
     "small": ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 11),
@@ -29,12 +36,23 @@ STYLES = {
 }
 
 
+def _signature(font: ImageFont.FreeTypeFont, ch: str) -> tuple:
+    """Size and pixels of one rendered character."""
+    mask = font.getmask(ch)
+    return mask.size, bytes(mask)
+
+
 def build_style(path: str, px: int) -> dict:
     font = ImageFont.truetype(path, px)
     ascent, descent = font.getmetrics()
     height = ascent + descent + 2
+    # A private-use character is never in the font: what it renders is the
+    # ".notdef" box, which is also what a missing glyph renders as.
+    notdef = _signature(font, "\ue000")
     glyphs: dict[str, list] = {}
     for ch in CHARS:
+        if _signature(font, ch) == notdef:
+            continue  # the TTF has no glyph for this character
         advance = max(1, int(round(font.getlength(ch))))
         bbox = font.getbbox(ch, anchor="ls")
         left, top, right, bottom = bbox
