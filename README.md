@@ -10,10 +10,11 @@ gamepad.
 
 - **No extra software on the console.** It uses the stock `python3` and
   `libSDL2` through `ctypes`: no `pip`, no compilation, no packages.
-- **Read-only.** ROMs, gamelists and media are never modified. The only file
-  the app writes is its own cache.
-- **Readable from the couch.** 640×480 cyberpunk-neon interface with large
-  type, animated bars and a coverage donut, driven with the built-in pad.
+- **Read-only.** ROMs, gamelists and media are never modified. The only files
+  the app writes are its own cache and its settings file.
+- **Readable from the couch.** 640×480 interface with large type, animated
+  bars and a coverage donut, driven with the built-in pad, in five languages
+  and five color themes.
 - **Also runs on a PC** with demo data and a keyboard, and headless for
   diagnostics.
 
@@ -23,6 +24,7 @@ gamepad.
 - [Controls](#controls)
 - [What it measures](#what-it-measures)
 - [Cache and background scan](#cache-and-background-scan)
+- [Settings, languages and themes](#settings-languages-and-themes)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Installing on the console](#installing-on-the-console)
@@ -36,11 +38,11 @@ gamepad.
 
 ## Features
 
-### Four views
+### Five views
 
-L1 / R1 (or left / right) switch between four views; the selection wraps
-around. The footer shows the keys available in the current view and the view
-number.
+L1 / R1 switch between five views and the selection wraps around; left / right
+do the same in the first four. The footer shows the keys available in the
+current view and the view number (`1/5` … `5/5`).
 
 | View | What it answers |
 |---|---|
@@ -48,6 +50,7 @@ number.
 | **Systems** | What is in each system? |
 | **Storage** | What is taking up the space? |
 | **Scraping** | What is missing from the metadata? |
+| **Settings** | Should the app scan at start, can I force a scan now, which language and which theme? |
 
 #### Overview
 
@@ -80,6 +83,28 @@ number.
 - **Bottom**: coverage by system, worst image coverage first, with one bar
   for images and one for descriptions per row.
 
+#### Settings
+
+The fifth tab is titled Settings. It has four rows:
+
+| Row | Values | Default |
+|---|---|---|
+| Sync on start | `ON` / `OFF` | ON |
+| Force sync | `SYNC NOW`, `SCANNING` while a scan runs, `N/A` in `--demo` | — |
+| Language | English, Español, Français, Italiano, Deutsch | English |
+| Theme | Cyberpunk, Matrix, Amber CRT, Synthwave, Game Boy | Cyberpunk |
+
+Up / down move between the rows (they stop at the first and the last one).
+Left / right change the value of the selected row: Sync on start goes OFF /
+ON, Language and Theme cycle and wrap around, and Force sync ignores them.
+**A** toggles Sync on start, starts Force sync, and selects the next value on
+the Language and Theme rows. **B** returns to the view you came from. L1 / R1
+and Start / Select work here as in every view.
+
+The settings are saved when you leave the tab (B, L1 or R1) and when you exit
+the app, and only when something changed. If the file cannot be written the
+window shows `Could not save settings` in red and tries again the next time.
+
 ### Status and feedback
 
 - The status chip in the header shows `SCANNING` (pulsing), `SYNCED HH:MM`
@@ -87,20 +112,29 @@ number.
 - Bars and the donut grow with an eased, staggered animation when the app
   starts, when the view changes and when new data arrives. Moving the selection
   only refreshes the detail panel; it does not replay the animation.
-- Labels are in English; numbers use Spanish formatting (`15.295`, `91,8 GB`).
-  Text that does not fit is cut with an ellipsis.
+- Labels are in English by default; Spanish, French, Italian and German are
+  selectable in Settings. Numbers follow the language: `15,295` and `91.8 GB`
+  in English; `15.295` and `91,8 GB` in Spanish, Italian and German; `15 295`
+  (with a narrow no-break space, U+202F) and `91,8 GB` in French. Text that
+  does not fit is cut with an ellipsis.
 
 ## Controls
 
 | Action | Gamepad | Keyboard (PC) | Available in |
 |---|---|---|---|
-| Switch view | L1 / R1, D-pad left / right, stick left / right | ← / → | all views |
+| Switch view | L1 / R1 | PageUp / PageDown | all views |
+| Switch view | D-pad left / right, stick left / right | ← / → | the first four views |
 | Move selection | D-pad up / down, stick up / down | ↑ / ↓ | Systems, Storage, Scraping |
+| Move row | D-pad up / down, stick up / down | ↑ / ↓ | Settings |
+| Change value | D-pad left / right, stick left / right | ← / → | Settings |
+| Toggle or activate | A | Enter or Space | Settings |
+| Leave Settings (saves) | B, L1 / R1 | Backspace, PageUp / PageDown | Settings |
 | Exit to EmulationStation | Start or Select | Esc or Q | all views |
 
-The face buttons (**A, B, X, Y**) are intentionally unbound: the sort,
-extension-filter and scraping-filter options were removed until their
-behaviour is defined again. The footer keycaps only show what is bound.
+**A** and **B** are bound in Settings only; **X** and **Y** stay unbound, and
+so do the sort, extension-filter and scraping-filter options, which were
+removed until their behaviour is defined again. The footer keycaps only show
+what is bound: in Settings they are Up/Down, Left/Right, A and B.
 
 ### How input is handled
 
@@ -125,13 +159,16 @@ shell, for example) it is only a raw joystick.
   L2 = 13, R2 = 14, R3 = 15; D-pad = hat 0; left stick = axes 0/1.
 - **GameController mapping** (standard SDL): Back (4) and Start (6) exit,
   L1 / R1 (9 / 10) switch view, D-pad (11–14) moves, left stick (axes 0/1,
-  threshold 16000 of ±32767). Face buttons 0–3 are unbound.
+  threshold 16000 of ±32767). Printed B (SDL A, 0) is *back*, printed A
+  (SDL B, 1) is *accept*; X (2) and Y (3) are unbound.
 - **Raw joystick, Anbernic profile** (device name contains `anbernic` or
   `rg40xx`): L1 = 7, R1 = 8, Select = 9, Start = 10, D-pad = hat 0, left stick
-  = axes 0/1. Face buttons 3–6 are unbound.
+  = axes 0/1. Printed A = 3 (*accept*), printed B = 4 (*back*); X = 6 and
+  Y = 5 are unbound.
 - **Raw joystick, generic profile** (SDL controller button order): 4 / 6 =
   Back / Start, 9 / 13 = L1 / D-pad left, 10 / 14 = R1 / D-pad right,
-  11 / 12 = D-pad up / down, hat 0, axes 0/1 and 6/7.
+  11 / 12 = D-pad up / down, hat 0, axes 0/1 and 6/7. SDL A (0) is *back*,
+  SDL B (1) is *accept*; 2 and 3 are unbound.
 - **Bounce protection**: the same action from the same control within 80 ms is
   dropped; an axis fires only when it crosses the threshold (holding the stick
   does not repeat); keyboard auto-repeat is ignored.
@@ -144,10 +181,12 @@ shell, for example) it is only a raw joystick.
 | `ROM_DASHBOARD_INPUT_LOG=/path/to/log` | Appends every raw SDL event and the action it produced, plus a `start …` block with the SDL version, the `SDL_*` variables, the devices found and the stream in use. |
 | `ROM_DASHBOARD_NO_QUIT=1` | Keeps the app running when a quit action arrives, so a whole button sequence can be recorded in one run. |
 
-The log also contains one `action=… tab=… selected=… sort=… ext=… scrape=…`
-line per action, and notes such as `ignored-raw`, `ignored-controller`,
-`repeat-guard` and `axis-repeat`. Both variables are unset by default and
-nothing is written unless they are set.
+The log also contains one line per action with the fields `action`, `tab`,
+`selected`, `sort`, `ext`, `scrape`, `lang`, `theme`, `row` and
+`sync_on_start`, a `settings saved path=…` or `settings save failed: …` line
+when the settings are written, and notes such as `ignored-raw`,
+`ignored-controller`, `repeat-guard` and `axis-repeat`. Both variables are
+unset by default and nothing is written unless they are set.
 
 ## What it measures
 
@@ -217,6 +256,10 @@ future definition.
 - **At start** the app loads the cache, if any, so the screen is filled
   immediately, and starts a scan in a background thread. The status chip shows
   `SCANNING` meanwhile.
+- With **Sync on start** off (Settings) the app loads the cache and starts no
+  scan; the chip shows `SYNCED HH:MM` of the cached data, or `NO DATA`.
+  **Force sync** (Settings) starts a scan in the background whatever the
+  toggle says.
 - **When the scan finishes** the new snapshot replaces the old one, the bars
   animate, the chip shows `SYNCED HH:MM` and the cache is written.
 - **If the scan fails** the previous data stays on screen and the chip shows
@@ -226,6 +269,43 @@ future definition.
 - The cache is a JSON snapshot (schema version 1) written atomically
   (temporary file, `fsync`, rename), so an interrupted write cannot corrupt
   it. A corrupt or unreadable cache is ignored.
+
+## Settings, languages and themes
+
+The fifth tab (Settings) has four rows. Three of them are settings and are
+stored in `settings.json` next to the app
+(`/userdata/system/tools/roms-dashboard/settings.json` on the console);
+`--settings FILE` or `ROM_DASHBOARD_SETTINGS` point somewhere else, and
+`--no-settings` neither reads nor writes the file.
+
+| Setting | Values | Default |
+|---|---|---|
+| Sync on start | ON, OFF | ON |
+| Language | `en`, `es`, `fr`, `it`, `de` | `en` (English) |
+| Theme | `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy` | `cyberpunk` (Cyberpunk) |
+
+- **When they are saved.** Leaving the tab (B, L1 or R1) and exiting the app
+  write the file, and only when a value changed in the window. The write is
+  atomic (temporary file, `fsync`, rename), so an interrupted write cannot
+  corrupt it. A failed write shows `Could not save settings` in the window
+  and is retried the next time.
+- **When the file is wrong.** A missing, unreadable or invalid file yields the
+  defaults, and a single invalid value falls back to the default of its
+  field. The app always starts.
+- **Sync on start** decides whether a scan starts with the app. With it off
+  the cached data is shown and nothing is scanned. **Force sync** (the fourth
+  row, not stored) starts a scan in the background whatever the toggle says;
+  it shows `N/A` in `--demo`, where there is nothing to scan.
+- **Language** changes every label and the number format. `--scan-only` keeps
+  printing English. Language and theme names are shown in their own language
+  and are not translated.
+- **Theme** recolors the whole interface; bars and the donut animate in every
+  theme.
+- **`--theme` and `--lang`** apply to one run only and are never written to
+  the file.
+- **Not translated**: `ROM`, `//`, `DECK`, the `RG40XX-H` chip, `TOP 5`, the
+  word ROMs, system and extension names, theme names, language names and the
+  keycaps.
 
 ## How it works
 
@@ -242,9 +322,10 @@ scanner.py ──► model.Snapshot ──► aggregate.py ──► ui/state.py
 `scanner` only reads the filesystem, `model` is plain dataclasses with JSON
 serialization, `aggregate` is pure functions, `state` holds the navigation,
 filters and animation clock, `views` draws, `canvas` is a software RGB
-framebuffer and `sdl` blits it to the window and polls events. Everything
-except `sdl` runs without SDL, which is what makes headless previews and the
-tests possible.
+framebuffer and `sdl` blits it to the window and polls events. `settings`,
+`theme` and `i18n` hold plain data (the settings, the palettes and the
+catalogs) that `state` and `views` read. Everything except `sdl` runs
+without SDL, which is what makes headless previews and the tests possible.
 
 ### Rendering and animation
 
@@ -310,15 +391,15 @@ From the repository root, the folder that contains
 | `ANBERNIC_PASS` | `example-only` | SSH password of the console (example value) |
 
 The script logs in with the password without prompting, and it is safe to run
-again: it overwrites the app, keeps `cache.json` and updates the menu entry
-in place.
+again: it overwrites the app, keeps `cache.json` and `settings.json` and
+updates the menu entry in place.
 
 What the installer does:
 
 1. Checks that the console answers over SSH.
 2. Copies `roms-dashboard/` to `/userdata/system/tools/roms-dashboard/`
-   (excluding `__pycache__`, `*.pyc`, `cache.json` and `tools/`) and marks
-   `run.sh` and `main.py` executable.
+   (excluding `__pycache__`, `*.pyc`, `cache.json`, `settings.json` and
+   `tools/`) and marks `run.sh` and `main.py` executable.
 3. Finds the EmulationStation system for `.sh` scripts in `es_systems.cfg`
    (prefers Tools, then Ports, then Emulators; falls back to
    `/userdata/roms/tools`).
@@ -327,11 +408,15 @@ What the installer does:
    `images/roms-dashboard-v2.png` (a versioned name, so EmulationStation does
    not reuse a cached image).
 6. Creates or updates the `<game>` entry in that system's `gamelist.xml`
-   (name, description, image), with a timestamped backup next to the file.
+   (name, description, image), replacing the file atomically.
 7. Checks that the app imports on the console.
 8. Restarts EmulationStation.
 
 Then open **Tools** in EmulationStation and launch **ROMs Dashboard** with A.
+
+The installer lives outside this repository. Its rsync excludes `settings.json`
+as well as `cache.json`, so a reinstall keeps the saved settings (the manual
+path below does the same).
 
 ### Manual installation
 
@@ -351,14 +436,16 @@ TOOLS=/userdata/roms/tools           # the .sh scripts system (Tools)
 ```bash
 ssh root@$HOST "mkdir -p '$APP'"
 rsync -rt --whole-file --no-perms --no-owner --no-group \
-  --exclude '__pycache__' --exclude '*.pyc' --exclude 'cache.json' --exclude 'tools' \
+  --exclude '__pycache__' --exclude '*.pyc' --exclude 'cache.json' \
+  --exclude 'settings.json' --exclude 'tools' \
   "$SRC/" "root@$HOST:$APP/"
 ssh root@$HOST "chmod +x '$APP/run.sh' '$APP/main.py'"
 ```
 
 Without `rsync`: `scp -r "$SRC" "root@$HOST:/userdata/system/tools/"`, then
 delete `__pycache__`, `tools` and `cache.json` inside the copied folder on
-the console.
+the console. A `settings.json` in the PC's folder is copied over the
+console's one: move it away on the PC first to keep the console's settings.
 
 **2. Create the launcher**
 
@@ -384,7 +471,7 @@ scp "$SRC/assets/roms-dashboard.png" "root@$HOST:$TOOLS/images/roms-dashboard-v2
 
 ```bash
 ssh root@$HOST "python3 - '$TOOLS'" <<'PY'
-import os, shutil, sys, time, xml.etree.ElementTree as ET
+import os, sys, xml.etree.ElementTree as ET
 
 base = sys.argv[1]
 gl = os.path.join(base, "gamelist.xml")
@@ -425,8 +512,6 @@ for tag, value in fields:
         node = ET.SubElement(game, tag)
     node.text = value
 
-if os.path.isfile(gl):
-    shutil.copy2(gl, f"{gl}.bak-roms-dashboard-{time.strftime('%Y%m%d-%H%M%S')}")
 tmp = gl + ".tmp"
 ET.indent(tree, space="  ")
 tree.write(tmp, encoding="utf-8", xml_declaration=True)
@@ -435,8 +520,8 @@ print("ok")
 PY
 ```
 
-The script prints `ok`. It backs up the previous `gamelist.xml` next to it
-and replaces the file atomically. If the Tools system is not at
+The script prints `ok`. It replaces the file atomically (temporary file +
+rename). If the Tools system is not at
 `/userdata/roms/tools`, set `TOOLS` to the `<path>` of the system whose
 `<extension>` contains `sh` in `/usr/share/emulationstation/es_systems.cfg`.
 
@@ -467,7 +552,7 @@ TOOLS=/userdata/roms/tools
 rm -rf /userdata/system/tools/roms-dashboard
 rm -f "$TOOLS/ROMs Dashboard.sh" "$TOOLS/images/roms-dashboard-v2.png" "$TOOLS/images/roms-dashboard.png"
 python3 - "$TOOLS" <<'PY'
-import os, shutil, sys, time, xml.etree.ElementTree as ET
+import os, sys, xml.etree.ElementTree as ET
 
 gl = os.path.join(sys.argv[1], "gamelist.xml")
 if os.path.isfile(gl):
@@ -476,7 +561,6 @@ if os.path.isfile(gl):
     for game in root.findall("game"):
         if (game.findtext("path") or "").strip() == "./ROMs Dashboard.sh":
             root.remove(game)
-    shutil.copy2(gl, f"{gl}.bak-roms-dashboard-{time.strftime('%Y%m%d-%H%M%S')}")
     tmp = gl + ".tmp"
     ET.indent(tree, space="  ")
     tree.write(tmp, encoding="utf-8", xml_declaration=True)
@@ -486,15 +570,16 @@ knulli-es-swissknife --restart >/dev/null 2>&1 || /etc/init.d/S31emulationstatio
 REMOTE
 ```
 
-The `gamelist.xml.bak-roms-dashboard-*` backups can be deleted afterwards.
+The app folder also held `cache.json` and `settings.json`; both are gone
+after the uninstall, so the next install starts with the defaults.
 
 ## Using it
 
 ### On the console
 
 Open **Tools** → **ROMs Dashboard** and press A. Inside the app, Start or
-Select return to EmulationStation (the face buttons do nothing for now). A
-headless check from a PC:
+Select return to EmulationStation; A and B work in the Settings tab, the
+fifth one. A headless check from a PC:
 
 ```bash
 ssh root@192.0.2.10 'cd /userdata/system/tools/roms-dashboard && python3 main.py --scan-only'
@@ -505,7 +590,7 @@ ssh root@192.0.2.10 'cd /userdata/system/tools/roms-dashboard && python3 main.py
 ```bash
 cd roms-dashboard
 python3 main.py --demo --windowed                    # UI with sample data
-python3 main.py --demo --preview /tmp/roms-preview   # the 4 views as PPM, no SDL
+python3 main.py --demo --preview /tmp/roms-preview   # the 5 views as PPM, no SDL
 python3 main.py --scan-only --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
 python3 main.py --scan-only --json --no-cache --root /path/roms --es-systems /path/es_systems.cfg --userdata /path/userdata
 ```
@@ -523,9 +608,13 @@ python3 main.py --scan-only --json --no-cache --root /path/roms --es-systems /pa
 | `--userdata DIR` | Partition used for the storage figures (default `/userdata`). |
 | `--cache FILE` | Cache path (default `/userdata/system/tools/roms-dashboard/cache.json`, or `$ROM_DASHBOARD_CACHE`). |
 | `--no-cache` | Neither read nor write the cache. |
+| `--settings FILE` | Settings path (default `settings.json` next to the app, or `$ROM_DASHBOARD_SETTINGS`). |
+| `--no-settings` | Neither read nor write the settings. |
+| `--theme NAME` | Theme for this run only, never saved: `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy`. |
+| `--lang CODE` | Language for this run only, never saved: `en`, `es`, `fr`, `it`, `de`. |
 | `--scan-only` | Scan without UI and print a summary. Writes the cache unless `--no-cache` or `--demo`. |
 | `--json` | With `--scan-only`, print the snapshot as JSON instead of the summary. |
-| `--preview DIR` | Render the four views as `tab0.ppm` … `tab3.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). |
+| `--preview DIR` | Render the five views as `tab0.ppm` … `tab4.ppm` in `DIR` and exit (no SDL; uses demo data with `--demo`, otherwise a real scan without writing the cache). It uses the saved theme and language, unless `--theme` or `--lang` override them. |
 
 The exit code is 0 on success and 1 when the SDL2 UI cannot be opened.
 Warnings are printed to stderr.
@@ -535,6 +624,7 @@ Warnings are printed to stderr.
 | Variable | Effect |
 |---|---|
 | `ROM_DASHBOARD_CACHE` | Default cache path. |
+| `ROM_DASHBOARD_SETTINGS` | Default settings path. |
 | `ROM_DASHBOARD_INPUT_LOG` | Log every SDL event and the action it produced. |
 | `ROM_DASHBOARD_NO_QUIT` | Ignore quit actions (for input diagnostics). |
 
@@ -545,14 +635,16 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-49 tests, standard library only, about one second. They cover the counting
-rules (extensions, folders, exclusions, gamelist matching, ghosts,
-warnings), the snapshot JSON and the atomic cache, totals, filters and
-sorting, the canvas primitives and number formatting, the navigation state,
-the rendering of every view (including empty and scanning states and the
-animation), the app loop with a fake backend, the input mappings of every
-profile and an SDL2 smoke test with the dummy video driver (skipped when
-`libSDL2` is not installed).
+146 tests, standard library only, a few seconds. They cover the counting rules
+(extensions, folders, exclusions, gamelist matching, ghosts, warnings), the
+snapshot JSON and the atomic cache, totals, filters and sorting, the canvas
+primitives, number formatting in the five languages, the glyphs of the
+embedded font, the settings model and its atomic write, the five themes and
+their contrast, the catalogs of the five languages, the navigation state and
+the settings rows, the rendering of every view in every theme and language
+(including empty and scanning states and the animation), the app loop with a
+fake backend, the input mappings of every profile and an SDL2 smoke test with
+the dummy video driver (skipped when `libSDL2` is not installed).
 
 ## Troubleshooting
 
@@ -567,6 +659,8 @@ profile and an SDL2 smoke test with the dummy video driver (skipped when
 | The Tools entry shows the old screenshot | EmulationStation cached the image | Restart EmulationStation; the installer uses a versioned image name. |
 | The entry does not appear in Tools | EmulationStation was not restarted, or the `.sh` system is elsewhere | Restart EmulationStation; check the path the installer logged as `menu location`. |
 | A system shows «not configured» | The folder is not in `es_systems.cfg` | Expected for extra folders; it is still counted with heuristics. |
+| Settings are not kept | The file cannot be written, or `--no-settings`, `--theme` or `--lang` were used | Look for `Could not save settings` in the Settings tab; run without `--no-settings`; note that `--theme` and `--lang` are never saved. |
+| A language or theme does not change | The value was not changed in the Settings tab, or the tab was not left | Change it in the fifth tab and leave the tab with B: the file is written when the tab is left and when the app exits. |
 
 ## Project structure
 
@@ -580,18 +674,24 @@ roms-dashboard/
 ├── roms_dashboard/
 │   ├── __main__.py              python3 -m roms_dashboard
 │   ├── model.py                 Snapshot / SystemStats, JSON, atomic cache
+│   ├── atomic.py                shared atomic write for the cache and the settings
 │   ├── scanner.py               reads /userdata/roms, gamelists, es_systems.cfg, statvfs
 │   ├── aggregate.py             totals, filters, sorting, extensions
 │   ├── demo.py                  sample snapshot for --demo and previews
+│   ├── settings.py              Settings model, load and atomic save
 │   ├── cli.py                   argparse and execution modes
 │   ├── app.py                   app loop and background scan thread
 │   └── ui/
 │       ├── canvas.py            RGB canvas and primitives (rect, text, donut, triangle)
 │       ├── font.py              bitmap font loader
 │       ├── font_data.py         embedded font data (generated by tools/gen_font.py)
-│       ├── format.py            number, size and percentage formatting
-│       ├── views.py             the four views drawn on the canvas
-│       ├── state.py             navigation, filters and animation clock (no SDL)
+│       ├── format.py            number, size and percentage formatting per language
+│       ├── theme.py             the five color palettes
+│       ├── i18n.py              catalog loading and lookup
+│       ├── locales/             one module per language (en, es, fr, it, de)
+│       ├── views.py             the five views drawn on the canvas
+│       ├── settings_view.py     the settings window
+│       ├── state.py             navigation, filters, settings and animation clock (no SDL)
 │       ├── input_map.py         keyboard / gamepad → actions (no SDL)
 │       └── sdl.py               SDL2 backend through ctypes
 ├── tests/                       unittest, no external dependencies
@@ -625,6 +725,15 @@ Validated on a real RG40XX-H with KNULLI:
 - The button ids were cross-checked against three independent sources:
   `/usr/share/emulationstation/es_input.cfg` on the console, the KNULLI wiki
   (Play → Basic Inputs) and the event log of a press of each button.
+
+Not yet validated on the console (pending):
+
+- The settings window: the fifth tab, the four rows, and saving when the tab
+  is left and when the app exits.
+- The five themes and the five languages, including the text that does not
+  fit.
+- The A and B bindings of the Settings tab, with `ROM_DASHBOARD_INPUT_LOG`
+  enabled.
 
 ## Credits
 

@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 cache.json
+settings.json
 *.ppm
 AGENTS.md
