@@ -15,7 +15,7 @@ about it. It is launched from **EmulationStation → Tools** with the gamepad.
   ask it to export.
 - **Readable from the couch.** 640×480 interface with large type, animated
   bars and a coverage donut, driven with the built-in pad, in five languages
-  and five color themes.
+  and six color themes.
 - **Also runs on a PC** with demo data and a keyboard, and headless for
   diagnostics.
 
@@ -44,9 +44,10 @@ The interface is 640×480. The images below were rendered by the app itself
 with `python3 main.py --demo --preview <dir> --theme <theme> --no-settings`,
 so they show the same pixels the console draws, with demo data instead of a
 real ROM library. The battery and clock chips are off by default and therefore
-do not appear in these captures; the last six images show the Settings Theme
-dropdown and the Export report confirmation modal opened from the same demo
-state.
+do not appear in these captures; the Dropdown images show the Settings Theme
+dropdown, the Export confirm images show the Export report confirmation modal
+opened from the same demo state, and the final row shows the Overview, Settings
+and Settings Theme dropdown in the Knulli theme.
 
 | | | |
 |---|---|---|
@@ -55,6 +56,7 @@ state.
 | <a href="docs/screenshots/systems-synthwave.png"><img src="docs/screenshots/systems-synthwave.png" width="300" alt="Systems view in the Synthwave theme"></a><br>**Systems · Synthwave** | <a href="docs/screenshots/storage-amber-crt.png"><img src="docs/screenshots/storage-amber-crt.png" width="300" alt="Storage view in the Amber CRT theme"></a><br>**Storage · Amber CRT** | <a href="docs/screenshots/scraping-matrix.png"><img src="docs/screenshots/scraping-matrix.png" width="300" alt="Scraping view in the Matrix theme"></a><br>**Scraping · Matrix** |
 | <a href="docs/screenshots/settings-dropdown-cyberpunk.png"><img src="docs/screenshots/settings-dropdown-cyberpunk.png" width="300" alt="Settings Theme dropdown in the Cyberpunk theme"></a><br>**Dropdown · Cyberpunk** | <a href="docs/screenshots/settings-dropdown-matrix.png"><img src="docs/screenshots/settings-dropdown-matrix.png" width="300" alt="Settings Theme dropdown in the Matrix theme"></a><br>**Dropdown · Matrix** | <a href="docs/screenshots/settings-dropdown-synthwave.png"><img src="docs/screenshots/settings-dropdown-synthwave.png" width="300" alt="Settings Theme dropdown in the Synthwave theme"></a><br>**Dropdown · Synthwave** |
 | <a href="docs/screenshots/settings-export-cyberpunk.png"><img src="docs/screenshots/settings-export-cyberpunk.png" width="300" alt="Export report confirmation in the Cyberpunk theme"></a><br>**Export confirm · Cyberpunk** | <a href="docs/screenshots/settings-export-matrix.png"><img src="docs/screenshots/settings-export-matrix.png" width="300" alt="Export report confirmation in the Matrix theme"></a><br>**Export confirm · Matrix** | <a href="docs/screenshots/settings-export-synthwave.png"><img src="docs/screenshots/settings-export-synthwave.png" width="300" alt="Export report confirmation in the Synthwave theme"></a><br>**Export confirm · Synthwave** |
+| <a href="docs/screenshots/overview-knulli.png"><img src="docs/screenshots/overview-knulli.png" width="300" alt="Overview view in the Knulli theme"></a><br>**Overview · Knulli** | <a href="docs/screenshots/settings-knulli.png"><img src="docs/screenshots/settings-knulli.png" width="300" alt="Settings view in the Knulli theme"></a><br>**Settings · Knulli** | <a href="docs/screenshots/settings-dropdown-knulli.png"><img src="docs/screenshots/settings-dropdown-knulli.png" width="300" alt="Settings Theme dropdown in the Knulli theme"></a><br>**Dropdown · Knulli** |
 
 ## Features
 
@@ -141,7 +143,7 @@ The seventh tab is titled Settings. It has eight rows:
 | Sync on start | `ON` / `OFF` | ON |
 | Force sync | `SYNC NOW`, `SCANNING` while a scan runs, `N/A` in `--demo` | — |
 | Language | English, Español, Français, Italiano, Deutsch | English |
-| Theme | Cyberpunk, Matrix, Amber CRT, Synthwave, Game Boy | Cyberpunk |
+| Theme | Cyberpunk, Matrix, Amber CRT, Synthwave, Game Boy, Knulli | Cyberpunk |
 | Show battery | `ON` / `OFF` | OFF |
 | Show clock | `ON` / `OFF` | OFF |
 | Export report | `EXPORT` | — |
@@ -448,7 +450,7 @@ stored in `settings.json` next to the app
 |---|---|---|
 | Sync on start | ON, OFF | ON |
 | Language | `en`, `es`, `fr`, `it`, `de` | `en` (English) |
-| Theme | `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy` | `cyberpunk` (Cyberpunk) |
+| Theme | `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy`, `knulli` | `cyberpunk` (Cyberpunk) |
 | Show battery | ON, OFF | OFF |
 | Show clock | ON, OFF | OFF |
 | Idle exit | `0` (never), `60`, `300`, `600`, `1800` seconds: Never, 1, 5, 10, 30 min | `300` (5 min) |
@@ -486,7 +488,9 @@ stored in `settings.json` next to the app
   130 keys. `--scan-only` keeps printing English. Language and theme names are
   shown in their own language and are not translated.
 - **Theme** recolors the whole interface; bars and the donut animate in every
-  theme.
+  theme. The Knulli theme follows EmulationStation's ES-THEME-KNULLI colorset:
+  base `#121212`, panels `#162224`, steel blue `#4E97D1`, header and selector
+  gold `#CACA6E`, and a dark olive selection.
 - **`--theme` and `--lang`** apply to one run only and are never written to
   the file.
 - **Not translated**: `ROM`, `//`, `DECK`, the `RG40XX-H` chip, `TOP 5`, the
@@ -810,7 +814,7 @@ python3 main.py --scan-only --report /tmp/roms-report.txt --root /path/roms --es
 | `--no-cache` | Neither read nor write the cache. |
 | `--settings FILE` | Settings path (default `settings.json` next to the app, or `$ROM_DASHBOARD_SETTINGS`). |
 | `--no-settings` | Neither read nor write the settings. |
-| `--theme NAME` | Theme for this run only, never saved: `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy`. |
+| `--theme NAME` | Theme for this run only, never saved: `cyberpunk`, `matrix`, `amber_crt`, `synthwave`, `game_boy`, `knulli`. |
 | `--lang CODE` | Language for this run only, never saved: `en`, `es`, `fr`, `it`, `de`. |
 | `--scan-only` | Scan without UI and print a summary. Writes the cache unless `--no-cache` or `--demo`. |
 | `--json` | With `--scan-only`, print the snapshot as JSON instead of the summary. |
@@ -836,7 +840,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-407 tests, standard library only, a few seconds. They cover the counting rules
+409 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings,
 duplicates, name lists and their caps, genres, years, play statistics, scan
 progress and duration), the snapshot JSON and the atomic cache (schema
@@ -844,7 +848,7 @@ version 2 and the rejection of another version), totals, filters and sorting,
 the change summary, the findings and the Profile aggregations, the text
 report, the battery reading, the canvas primitives, number formatting in the
 five languages, the glyphs of the embedded font, the settings model (version
-3, idle exit, Show battery and Show clock) and its atomic write, the five
+3, idle exit, Show battery and Show clock) and its atomic write, the six
 themes and their contrast, the 130 keys of the five catalogs, the navigation
 state (seven tabs, sort, filter, paging), the eight settings rows, the
 dropdown and the Export report confirmation modal (path shown, Cancel default,
@@ -903,7 +907,7 @@ roms-dashboard/
 │       ├── font.py              bitmap font loader
 │       ├── font_data.py         embedded font data (generated by tools/gen_font.py)
 │       ├── format.py            number, size and percentage formatting per language
-│       ├── theme.py             the five color palettes
+│       ├── theme.py             the six color palettes
 │       ├── i18n.py              catalog loading and lookup
 │       ├── locales/             one module per language (en, es, fr, it, de)
 │       ├── views.py             the seven views drawn on the canvas (header chips, tabs, footer)
@@ -950,7 +954,7 @@ The three phases added since (scan progress, change summary, X/Y and L2/R2
 and the Health tab; per-ROM data, the Profile tab and the text report;
 battery and clock chips and the idle exit) and the Settings rework (Show
 battery and Show clock, dropdowns changed with A, export confirmation modal)
-were verified on a PC only: 407 unit tests and headless previews. Nothing of
+were verified on a PC only: 409 unit tests and headless previews. Nothing of
 them has been run on the console yet.
 
 Not yet validated on the console (pending):
@@ -961,7 +965,7 @@ Not yet validated on the console (pending):
   default, and saving when the tab is left and when the app exits.
 - D-pad left / right and the left stick leaving Settings to the neighbouring
   views, while L1 / R1 keep switching views.
-- The five themes and the five languages, including the text that does not
+- The six themes and the five languages, including the text that does not
   fit.
 - The A and B bindings of the Settings tab, with `ROM_DASHBOARD_INPUT_LOG`
   enabled.

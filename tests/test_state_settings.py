@@ -265,7 +265,7 @@ class SettingsStateTests(unittest.TestCase):
         self.assertEqual(state.settings_dropdown, "theme")
         self.assertEqual(
             [label for _, label in state.settings_dropdown_options()],
-            ["Cyberpunk", "Matrix", "Amber CRT", "Synthwave", "Game Boy"],
+            ["Cyberpunk", "Matrix", "Amber CRT", "Synthwave", "Game Boy", "Knulli"],
         )
         state.handle_action("down")
         state.handle_action("accept")

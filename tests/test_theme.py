@@ -1,7 +1,15 @@
+import os
+import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 
-from roms_dashboard.settings import DEFAULT_THEME, THEME_NAMES
+from roms_dashboard.settings import (
+    DEFAULT_THEME,
+    THEME_NAMES,
+    Settings,
+    load_settings,
+    save_settings,
+)
 from roms_dashboard.ui.theme import THEMES, THEME_LABELS, get_theme, mix
 
 BASE_FIELDS = (
@@ -96,6 +104,38 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(t.green, (57, 255, 136))
         self.assertEqual(t.red, (255, 59, 107))
         self.assertEqual(t.row_text, (198, 216, 242))
+
+    def test_knulli_label_and_palette(self):
+        self.assertEqual(THEME_LABELS["knulli"], "Knulli")
+        self.assertEqual(THEME_NAMES[-1], "knulli")
+        self.assertEqual(list(THEMES)[-1], "knulli")
+        t = THEMES["knulli"]
+        self.assertEqual(t.name, "knulli")
+        self.assertEqual(t.bg, (18, 18, 18))
+        self.assertEqual(t.bg_grid, (22, 34, 36))
+        self.assertEqual(t.bg_scan, (12, 18, 20))
+        self.assertEqual(t.panel, (22, 34, 36))
+        self.assertEqual(t.panel_alt, (54, 68, 28))
+        self.assertEqual(t.panel_deep, (14, 22, 24))
+        self.assertEqual(t.border, (40, 56, 60))
+        self.assertEqual(t.border_hi, (78, 151, 209))
+        self.assertEqual(t.text, (244, 247, 247))
+        self.assertEqual(t.muted, (158, 176, 180))
+        self.assertEqual(t.faint, (108, 126, 130))
+        self.assertEqual(t.cyan, (78, 151, 209))
+        self.assertEqual(t.magenta, (202, 202, 110))
+        self.assertEqual(t.violet, (126, 170, 210))
+        self.assertEqual(t.lime, (170, 184, 86))
+        self.assertEqual(t.amber, (214, 180, 90))
+        self.assertEqual(t.green, (140, 203, 122))
+        self.assertEqual(t.red, (224, 108, 117))
+        self.assertEqual(t.row_text, (220, 230, 232))
+
+    def test_knulli_settings_round_trip(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            save_settings(path, Settings(theme="knulli"))
+            self.assertEqual(load_settings(path).theme, "knulli")
 
     def test_derived_colors(self):
         t = THEMES["cyberpunk"]

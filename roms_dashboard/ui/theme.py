@@ -188,6 +188,28 @@ THEMES: dict[str, Theme] = {
         red=(200, 90, 70),
         row_text=(194, 210, 153),
     ),
+    "knulli": Theme(
+        name="knulli",
+        bg=(18, 18, 18),
+        bg_grid=(22, 34, 36),
+        bg_scan=(12, 18, 20),
+        panel=(22, 34, 36),
+        panel_alt=(54, 68, 28),
+        panel_deep=(14, 22, 24),
+        border=(40, 56, 60),
+        border_hi=(78, 151, 209),
+        text=(244, 247, 247),
+        muted=(158, 176, 180),
+        faint=(108, 126, 130),
+        cyan=(78, 151, 209),
+        magenta=(202, 202, 110),
+        violet=(126, 170, 210),
+        lime=(170, 184, 86),
+        amber=(214, 180, 90),
+        green=(140, 203, 122),
+        red=(224, 108, 117),
+        row_text=(220, 230, 232),
+    ),
 }
 
 # Theme names are shown as they are, in every language.
@@ -197,6 +219,7 @@ THEME_LABELS = {
     "amber_crt": "Amber CRT",
     "synthwave": "Synthwave",
     "game_boy": "Game Boy",
+    "knulli": "Knulli",
 }
 
 

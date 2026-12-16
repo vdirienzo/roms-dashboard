@@ -279,15 +279,19 @@ class SettingsViewTests(unittest.TestCase):
                     self.assertLessEqual(pop_y + pop_h, views.BOTTOM, f"{theme}/{language}/{row}")
                     canvas = Canvas(640, 480, state.theme.bg)
                     calls = drawn_settings(canvas, state)
-                    option_calls = [
-                        call
-                        for call in calls
-                        if pop_x + 8 <= call["x"] < pop_x + pop_w
-                        and call["y"] >= pop_y
-                    ]
+                    # The dropdown is drawn after the rows, so its title and
+                    # option labels are the last calls of the frame; earlier
+                    # row text under the opaque popup is not part of it.
+                    option_calls = calls[-(len(options) + 1):]
                     self.assertEqual(
                         len(option_calls),
                         len(options) + 1,  # title plus one line per option
+                        f"{theme}/{language}/{row}",
+                    )
+                    self.assertTrue(option_calls[0]["text"], f"{theme}/{language}/{row}")
+                    self.assertEqual(
+                        [call["text"] for call in option_calls[1:]],
+                        [label for _, label in options],
                         f"{theme}/{language}/{row}",
                     )
                     for call in option_calls:

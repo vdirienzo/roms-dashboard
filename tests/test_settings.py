@@ -35,7 +35,7 @@ class SettingsDefaultsTests(unittest.TestCase):
         self.assertEqual(DEFAULT_LANGUAGE, "en")
         self.assertEqual(
             THEME_NAMES,
-            ("cyberpunk", "matrix", "amber_crt", "synthwave", "game_boy"),
+            ("cyberpunk", "matrix", "amber_crt", "synthwave", "game_boy", "knulli"),
         )
         self.assertEqual(DEFAULT_THEME, "cyberpunk")
 

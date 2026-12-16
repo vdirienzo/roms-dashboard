@@ -13,7 +13,7 @@ SETTINGS_VERSION = 3
 LANGUAGES = ("en", "es", "fr", "it", "de")
 DEFAULT_LANGUAGE = "en"
 
-THEME_NAMES = ("cyberpunk", "matrix", "amber_crt", "synthwave", "game_boy")
+THEME_NAMES = ("cyberpunk", "matrix", "amber_crt", "synthwave", "game_boy", "knulli")
 DEFAULT_THEME = "cyberpunk"
 
 # Seconds without input before the app exits; 0 never exits.
