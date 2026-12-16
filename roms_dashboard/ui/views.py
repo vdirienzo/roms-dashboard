@@ -328,10 +328,17 @@ def _draw_keycap(
 
 
 def _hint_pairs(state: DashboardState) -> list[tuple[str, str]]:
-    hints = [("L1/R1", "View")]
+    if state.tab == state_mod.SETTINGS_TAB:
+        return [
+            ("Up/Down", state.tr("hint.move")),
+            ("Left/Right", state.tr("hint.change")),
+            ("A", state.tr("hint.select")),
+            ("B", state.tr("hint.back")),
+        ]
+    hints = [("L1/R1", state.tr("hint.view"))]
     if state.tab in (1, 2, 3):
-        hints.append(("Up/Down", "Move"))
-    hints.append(("Start/Select", "Exit"))
+        hints.append(("Up/Down", state.tr("hint.move")))
+    hints.append(("Start/Select", state.tr("hint.exit")))
     return hints
 
 
@@ -354,17 +361,17 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     if state.scanning:
         phase = int(now * 4) % 2
         accent = t.cyan if phase == 0 else mix(t.cyan, t.text, 0.55)
-        status = "SCANNING"
+        status = state.tr("status.scanning")
     elif state.status_error and state.status_text:
         accent = t.red
-        status = "SCAN ERROR"
+        status = state.tr("status.error")
     elif state.snapshot.systems:
         stamp = time.strftime("%H:%M", time.localtime(state.snapshot.generated_at))
         accent = t.lime
-        status = f"SYNCED {stamp}"
+        status = state.tr("status.synced", stamp=stamp)
     else:
         accent = t.muted
-        status = "NO DATA"
+        status = state.tr("status.no_data")
     sw = canvas.text_width(status, "bold") + 22
     sx = WIDTH - 14 - sw
     sy = 10
@@ -388,9 +395,9 @@ def _draw_tabs(canvas: Canvas, state: DashboardState) -> None:
             _chamfer_fill(canvas, x + 7, y + 3, tab_w - 14, h - 5, 6, mix(t.bg, t.cyan, 0.55))
             _chamfer_fill(canvas, x + 8, y + 4, tab_w - 16, h - 7, 5, t.panel_alt)
             canvas.fill_rect(x + 20, y + h - 4, tab_w - 40, 2, t.cyan)
-        title = state.tab_title(idx)
         color = t.cyan if active else t.muted
         font = "bold" if active else "normal"
+        title = fit_text(canvas, state.tab_title(idx), font, tab_w - 16)
         tw = canvas.text_width(title, font)
         canvas.draw_text(x + (tab_w - tw) // 2, y + 7, title, color, font)
     canvas.hline(0, 73, WIDTH, t.border)
@@ -447,65 +454,156 @@ def _card(
 
 def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
     t = state.theme
+    lang = state.settings.language
     snap = state.snapshot
     totals = aggregate.totals(snap)
     y = TOP
     gap = 8
     card_w = (WIDTH - 2 * MARGIN - 3 * gap) // 4
     cards = [
-        ("ROMs", format_int(totals.games), f"across {format_int(totals.systems)} systems", t.cyan),
-        ("Systems", format_int(totals.systems), "with ROMs", t.magenta),
-        ("ROM size", format_size(totals.size_bytes), "game files", t.violet),
         (
-            "Free space",
-            format_size(totals.storage_free),
-            f"{format_pct(100 - totals.storage_used_pct)} of {format_size(totals.storage_total)}",
+            state.tr("common.roms"),
+            format_int(totals.games, lang),
+            state.tr("card.roms.sub", systems=format_int(totals.systems, lang)),
+            t.cyan,
+        ),
+        (
+            state.tr("card.systems"),
+            format_int(totals.systems, lang),
+            state.tr("card.systems.sub"),
+            t.magenta,
+        ),
+        (
+            state.tr("card.rom_size"),
+            format_size(totals.size_bytes, lang),
+            state.tr("card.rom_size.sub"),
+            t.violet,
+        ),
+        (
+            state.tr("card.free_space"),
+            format_size(totals.storage_free, lang),
+            state.tr(
+                "card.free_space.sub",
+                pct=format_pct(100 - totals.storage_used_pct, lang),
+                size=format_size(totals.storage_total, lang),
+            ),
             t.lime if totals.storage_used_pct < 90 else t.amber,
         ),
     ]
     for idx, (label, value, sub, color) in enumerate(cards):
-        _card(canvas, t, MARGIN + idx * (card_w + gap), y, card_w, 96, label, value, sub, color)
+        _card(
+            canvas,
+            t,
+            MARGIN + idx * (card_w + gap),
+            y,
+            card_w,
+            96,
+            label,
+            value,
+            sub,
+            color,
+        )
 
     row2_y = 188
     row2_h = 130
     left_w = 300
     _panel(canvas, t, MARGIN, row2_y, left_w, row2_h, accent=t.cyan)
-    canvas.draw_text(MARGIN + 12, row2_y + 9, "Scrape coverage", t.text, "bold")
+    canvas.draw_text(
+        MARGIN + 12, row2_y + 9, state.tr("overview.scrape_coverage"), t.text, "bold"
+    )
 
     cx = MARGIN + 68
     cy = row2_y + 78
     canvas.draw_donut(cx, cy, 46, 43, 1.0, t.cyan_dim, None)
     _anim_donut(
-        canvas, t, state, now, cx, cy, 42, 29, totals.coverage_image_pct / 100.0, t.cyan, 0
+        canvas,
+        t,
+        state,
+        now,
+        cx,
+        cy,
+        42,
+        29,
+        totals.coverage_image_pct / 100.0,
+        t.cyan,
+        0,
     )
     canvas.draw_donut(cx, cy, 28, 27, 1.0, mix(t.panel, t.magenta, 0.45), None)
-    center = format_pct(totals.coverage_image_pct)
+    center = format_pct(totals.coverage_image_pct, lang)
     cw = canvas.text_width(center, "title")
     canvas.draw_text(cx - cw // 2, cy - 12, center, t.text, "title")
-    _center_text(canvas, cx, cy + 10, "image", t.muted, "small")
+    _center_text(canvas, cx, cy + 10, state.tr("overview.image"), t.muted, "small")
 
     rx = MARGIN + 130
     rw = left_w - 130 - 12
-    canvas.draw_text(rx, row2_y + 38, "With image", t.muted, "small")
-    _right_text(canvas, rx + rw, row2_y + 36, format_pct(totals.coverage_image_pct), t.cyan, "bold")
-    _anim_bar(canvas, t, state, now, rx, row2_y + 55, rw, 8, totals.coverage_image_pct / 100.0, t.cyan, delay=80)
+    canvas.draw_text(
+        rx, row2_y + 38, state.tr("overview.with_image"), t.muted, "small"
+    )
+    _right_text(
+        canvas,
+        rx + rw,
+        row2_y + 36,
+        format_pct(totals.coverage_image_pct, lang),
+        t.cyan,
+        "bold",
+    )
+    _anim_bar(
+        canvas,
+        t,
+        state,
+        now,
+        rx,
+        row2_y + 55,
+        rw,
+        8,
+        totals.coverage_image_pct / 100.0,
+        t.cyan,
+        delay=80,
+    )
     canvas.draw_text(
         rx,
         row2_y + 68,
-        f"{format_int(totals.with_image)} of {format_int(totals.games)}",
+        state.tr(
+            "common.count_of",
+            count=format_int(totals.with_image, lang),
+            total=format_int(totals.games, lang),
+        ),
         t.muted,
         "small",
     )
     _divider(canvas, t, rx, row2_y + 88, rw)
-    canvas.draw_text(rx, row2_y + 96, "With description", t.muted, "small")
-    _right_text(
-        canvas, rx + rw, row2_y + 94, format_pct(totals.coverage_desc_pct), t.magenta, "bold"
+    canvas.draw_text(
+        rx, row2_y + 96, state.tr("overview.with_description"), t.muted, "small"
     )
-    _anim_bar(canvas, t, state, now, rx, row2_y + 113, rw, 8, totals.coverage_desc_pct / 100.0, t.magenta, delay=130)
+    _right_text(
+        canvas,
+        rx + rw,
+        row2_y + 94,
+        format_pct(totals.coverage_desc_pct, lang),
+        t.magenta,
+        "bold",
+    )
+    _anim_bar(
+        canvas,
+        t,
+        state,
+        now,
+        rx,
+        row2_y + 113,
+        rw,
+        8,
+        totals.coverage_desc_pct / 100.0,
+        t.magenta,
+        delay=130,
+    )
     canvas.draw_text(
         rx,
         row2_y + 122,
-        f"{format_int(totals.with_desc)} of {format_int(totals.games)}",
+        state.tr(
+            "common.count_of",
+            count=format_int(totals.with_desc, lang),
+            total=format_int(totals.games, lang),
+        ),
         t.muted,
         "small",
     )
@@ -513,17 +611,29 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
     right_x = MARGIN + left_w + 12
     right_w = WIDTH - MARGIN - right_x
     _panel(canvas, t, right_x, row2_y, right_w, row2_h, accent=t.violet)
-    canvas.draw_text(right_x + 12, row2_y + 9, "Space on /userdata", t.text, "bold")
-    storage_color = t.amber if totals.storage_used_pct >= 90 else t.violet
-    canvas.draw_text(right_x + 12, row2_y + 34, format_size(totals.storage_used), t.text, "title")
     canvas.draw_text(
-        right_x + 12, row2_y + 62, f"of {format_size(totals.storage_total)}", t.muted, "small"
+        right_x + 12, row2_y + 9, state.tr("overview.space_on"), t.text, "bold"
+    )
+    storage_color = t.amber if totals.storage_used_pct >= 90 else t.violet
+    canvas.draw_text(
+        right_x + 12,
+        row2_y + 34,
+        format_size(totals.storage_used, lang),
+        t.text,
+        "title",
+    )
+    canvas.draw_text(
+        right_x + 12,
+        row2_y + 62,
+        state.tr("common.of_size", size=format_size(totals.storage_total, lang)),
+        t.muted,
+        "small",
     )
     _right_text(
         canvas,
         right_x + right_w - 12,
         row2_y + 34,
-        format_pct(totals.storage_used_pct),
+        format_pct(totals.storage_used_pct, lang),
         storage_color,
         "title",
     )
@@ -531,12 +641,13 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
         canvas,
         right_x + right_w - 12,
         row2_y + 62,
-        f"Free: {format_size(totals.storage_free)}",
+        state.tr("overview.free", size=format_size(totals.storage_free, lang)),
         t.lime if totals.storage_used_pct < 90 else t.amber,
         "small",
     )
     _anim_bar(
-        canvas, t,
+        canvas,
+        t,
         state,
         now,
         right_x + 12,
@@ -547,10 +658,15 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
         storage_color,
         delay=100,
     )
+    detail = state.tr(
+        "overview.gamelist_detail",
+        entries=format_int(totals.gamelist_entries, lang),
+        unlisted=format_int(totals.unlisted, lang),
+    )
     canvas.draw_text(
         right_x + 12,
         row2_y + 104,
-        f"Gamelist: {format_int(totals.gamelist_entries)} · Unlisted: {format_int(totals.unlisted)}",
+        fit_text(canvas, detail, "small", right_w - 24),
         t.muted,
         "small",
     )
@@ -558,12 +674,20 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
     row3_y = 326
     row3_h = 110
     _panel(canvas, t, MARGIN, row3_y, WIDTH - 2 * MARGIN, row3_h, accent=t.magenta)
-    canvas.draw_text(MARGIN + 12, row3_y + 9, "Systems with most ROMs", t.text, "bold")
+    canvas.draw_text(
+        MARGIN + 12, row3_y + 9, state.tr("overview.top_systems"), t.text, "bold"
+    )
     _right_text(canvas, WIDTH - MARGIN - 12, row3_y + 11, "TOP 5", t.magenta, "small")
     top = aggregate.sort_systems(snap.systems, "games")[:5]
     if not top:
         _empty_message(
-            canvas, t, MARGIN, row3_y + 24, WIDTH - 2 * MARGIN, row3_h - 24, "No ROMs found"
+            canvas,
+            t,
+            MARGIN,
+            row3_y + 24,
+            WIDTH - 2 * MARGIN,
+            row3_h - 24,
+            state.tr("overview.no_roms"),
         )
         return
     max_games = max(s.games for s in top) or 1
@@ -577,7 +701,8 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
         bar_x = MARGIN + 172
         bar_w = 344
         _anim_bar(
-            canvas, t,
+            canvas,
+            t,
             state,
             now,
             bar_x,
@@ -589,12 +714,18 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
             delay=70 + idx * 32,
         )
         _right_text(
-            canvas, WIDTH - MARGIN - 12, ry - 3, format_int(system.games), t.muted, "small"
+            canvas,
+            WIDTH - MARGIN - 12,
+            ry - 3,
+            format_int(system.games, lang),
+            t.muted,
+            "small",
         )
 
 
 def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
     t = state.theme
+    lang = state.settings.language
     systems = state.current_systems()
     top = TOP
     height = BOTTOM - TOP
@@ -605,8 +736,8 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
     _panel(canvas, t, left_x, top, left_w, height, accent=t.cyan)
     _panel(canvas, t, right_x, top, right_w, height, accent=t.magenta)
 
-    canvas.draw_text(left_x + 12, top + 9, "Systems", t.text, "bold")
-    count_text = f"{format_int(len(systems))} SYS"
+    canvas.draw_text(left_x + 12, top + 9, state.tr("systems.title"), t.text, "bold")
+    count_text = state.tr("common.sys_count", count=format_int(len(systems), lang))
     cw = _chip(
         canvas, t,
         left_x + left_w - 12 - (canvas.text_width(count_text, "small") + 10),
@@ -616,12 +747,27 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
     )
     del cw
 
-    canvas.draw_text(left_x + 26, top + 30, "SYSTEM", t.faint, "small")
-    _right_text(canvas, left_x + left_w - 20, top + 30, "ROMs", t.faint, "small")
+    canvas.draw_text(
+        left_x + 26, top + 30, state.tr("systems.column.system"), t.faint, "small"
+    )
+    _right_text(
+        canvas,
+        left_x + left_w - 20,
+        top + 30,
+        state.tr("common.roms"),
+        t.faint,
+        "small",
+    )
 
     if not systems:
         _empty_message(
-            canvas, t, left_x, top + 26, left_w, height - 26, "No systems found"
+            canvas,
+            t,
+            left_x,
+            top + 26,
+            left_w,
+            height - 26,
+            state.tr("common.no_systems"),
         )
     else:
         row_h = 24
@@ -670,7 +816,7 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
                 canvas,
                 left_x + left_w - 20,
                 ry + 4,
-                format_int(count),
+                format_int(count, lang),
                 t.cyan if is_sel else t.muted,
                 "small",
             )
@@ -690,38 +836,91 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
     # Right detail panel: always reflects the selected system.
     system = state.selected_system()
     if system is None:
-        _empty_message(canvas, t, right_x, top + 36, right_w, height - 36, "No selection")
+        _empty_message(
+            canvas,
+            t,
+            right_x,
+            top + 36,
+            right_w,
+            height - 36,
+            state.tr("common.no_selection"),
+        )
         return
     ix = right_x + 12
     iw = right_w - 24
     title = fit_text(canvas, system.display_name, "bold", iw)
     canvas.draw_text(ix, top + 10, title, t.text, "bold")
-    subtitle = system.name + ("" if system.known else " · not configured")
-    canvas.draw_text(ix, top + 30, fit_text(canvas, subtitle, "small", iw), t.muted, "small")
+    subtitle = state.tr(
+        "systems.name" if system.known else "systems.name_unconfigured",
+        name=system.name,
+    )
+    canvas.draw_text(
+        ix, top + 30, fit_text(canvas, subtitle, "small", iw), t.muted, "small"
+    )
 
-    games_text = format_int(system.games)
+    games_text = format_int(system.games, lang)
     font = "huge" if canvas.text_width(games_text, "huge") <= iw - 40 else "title"
     if font == "huge":
         canvas.draw_text(ix + 1, top + 51, games_text, t.magenta_dim, "huge")
     canvas.draw_text(ix, top + 50, games_text, t.cyan, font)
-    canvas.draw_text(ix, top + 92, f"ROMs · {format_size(system.size_bytes)}", t.muted, "small")
+    canvas.draw_text(
+        ix,
+        top + 92,
+        state.tr("systems.roms_size", size=format_size(system.size_bytes, lang)),
+        t.muted,
+        "small",
+    )
     _divider(canvas, t, ix, top + 110, iw)
 
-    canvas.draw_text(ix, top + 118, "Scraping", t.text, "bold")
-    image_label = f"Image  {format_int(system.with_image)}/{format_int(system.games)}"
-    canvas.draw_text(ix, top + 138, fit_text(canvas, image_label, "small", iw - 38), t.muted, "small")
-    _right_text(canvas, ix + iw, top + 136, format_pct(system.image_pct), t.cyan, "bold")
+    canvas.draw_text(ix, top + 118, state.tr("systems.scraping"), t.text, "bold")
+    image_label = state.tr(
+        "systems.image_ratio",
+        count=format_int(system.with_image, lang),
+        total=format_int(system.games, lang),
+    )
+    canvas.draw_text(
+        ix,
+        top + 138,
+        fit_text(canvas, image_label, "small", iw - 38),
+        t.muted,
+        "small",
+    )
+    _right_text(
+        canvas,
+        ix + iw,
+        top + 136,
+        format_pct(system.image_pct, lang),
+        t.cyan,
+        "bold",
+    )
     _anim_bar(canvas, t, state, now, ix, top + 156, iw, 7, system.image_pct / 100.0, t.cyan, 9, delay=60)
-    desc_label = f"Description  {format_int(system.with_desc)}/{format_int(system.games)}"
-    canvas.draw_text(ix, top + 170, fit_text(canvas, desc_label, "small", iw - 38), t.muted, "small")
-    _right_text(canvas, ix + iw, top + 168, format_pct(system.desc_pct), t.magenta, "bold")
+    desc_label = state.tr(
+        "systems.description_ratio",
+        count=format_int(system.with_desc, lang),
+        total=format_int(system.games, lang),
+    )
+    canvas.draw_text(
+        ix,
+        top + 170,
+        fit_text(canvas, desc_label, "small", iw - 38),
+        t.muted,
+        "small",
+    )
+    _right_text(
+        canvas,
+        ix + iw,
+        top + 168,
+        format_pct(system.desc_pct, lang),
+        t.magenta,
+        "bold",
+    )
     _anim_bar(canvas, t, state, now, ix, top + 188, iw, 7, system.desc_pct / 100.0, t.magenta, 9, delay=100)
 
     box_w = (iw - 6) // 2
     for idx, (label, value, color) in enumerate(
         [
-            ("UNLISTED", format_int(system.unlisted), t.amber),
-            ("GHOSTS", format_int(system.ghost), t.violet),
+            (state.tr("systems.unlisted"), format_int(system.unlisted, lang), t.amber),
+            (state.tr("systems.ghosts"), format_int(system.ghost, lang), t.violet),
         ]
     ):
         bx = ix + idx * (box_w + 6)
@@ -732,7 +931,7 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
         canvas.draw_text(bx + 6, by + 14, value, color, "bold")
 
     _divider(canvas, t, ix, top + 244, iw)
-    canvas.draw_text(ix, top + 252, "Extensions", t.text, "bold")
+    canvas.draw_text(ix, top + 252, state.tr("common.extensions"), t.text, "bold")
     exts = sorted(
         system.extensions.items(),
         key=lambda kv: (-kv[1], -system.ext_sizes.get(kv[0], 0), kv[0]),
@@ -749,7 +948,11 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas,
             ix + iw,
             ry,
-            f"{format_int(count)} · {format_size(size)}",
+            state.tr(
+                "common.count_size",
+                count=format_int(count, lang),
+                size=format_size(size, lang),
+            ),
             t.muted,
             "small",
         )
@@ -770,6 +973,7 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
 
 def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
     t = state.theme
+    lang = state.settings.language
     snap = state.snapshot
     totals = aggregate.totals(snap)
     top_panel_y = 86
@@ -777,22 +981,26 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
     _panel(canvas, t, MARGIN, top_panel_y, panel_w, 98, accent=t.amber)
     ix = MARGIN + 12
     iw = panel_w - 24
-    canvas.draw_text(ix, top_panel_y + 9, "Storage on /userdata", t.text, "bold")
+    canvas.draw_text(ix, top_panel_y + 9, state.tr("storage.title"), t.text, "bold")
     storage_color = t.amber if totals.storage_used_pct >= 90 else t.cyan
-    used_text = format_pct(totals.storage_used_pct)
+    used_text = format_pct(totals.storage_used_pct, lang)
+    used_label = state.tr("storage.used", used=used_text)
     _chip(
-        canvas, t,
-        ix + iw - (canvas.text_width(f"Used {used_text}", "small") + 10),
+        canvas,
+        t,
+        ix + iw - (canvas.text_width(used_label, "small") + 10),
         top_panel_y + 9,
-        f"Used {used_text}",
+        used_label,
         storage_color,
         "small",
     )
-    canvas.draw_text(ix, top_panel_y + 30, format_size(totals.storage_used), t.text, "title")
     canvas.draw_text(
-        ix + canvas.text_width(format_size(totals.storage_used), "title") + 8,
+        ix, top_panel_y + 30, format_size(totals.storage_used, lang), t.text, "title"
+    )
+    canvas.draw_text(
+        ix + canvas.text_width(format_size(totals.storage_used, lang), "title") + 8,
         top_panel_y + 40,
-        f"of {format_size(totals.storage_total)}",
+        state.tr("common.of_size", size=format_size(totals.storage_total, lang)),
         t.muted,
         "small",
     )
@@ -800,11 +1008,13 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
         canvas,
         ix + iw,
         top_panel_y + 30,
-        format_size(totals.storage_free),
+        format_size(totals.storage_free, lang),
         t.lime if totals.storage_used_pct < 90 else t.amber,
         "title",
     )
-    _right_text(canvas, ix + iw, top_panel_y + 54, "Free", t.muted, "small")
+    _right_text(
+        canvas, ix + iw, top_panel_y + 54, state.tr("storage.free"), t.muted, "small"
+    )
     _anim_bar(
         canvas, t,
         state,
@@ -828,8 +1038,10 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
     right_w = WIDTH - MARGIN - right_x
     _panel(canvas, t, left_x, list_y, left_w, list_h, accent=t.violet)
     _panel(canvas, t, right_x, list_y, right_w, list_h, accent=t.cyan)
-    canvas.draw_text(left_x + 12, list_y + 9, "Size by system", t.text, "bold")
-    count_text = f"{format_int(len(systems))} SYS"
+    canvas.draw_text(
+        left_x + 12, list_y + 9, state.tr("storage.size_by_system"), t.text, "bold"
+    )
+    count_text = state.tr("common.sys_count", count=format_int(len(systems), lang))
     _chip(
         canvas, t,
         left_x + left_w - 12 - (canvas.text_width(count_text, "small") + 10),
@@ -840,7 +1052,13 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
 
     if not systems:
         _empty_message(
-            canvas, t, left_x, list_y + 40, left_w, list_h - 40, "No storage data"
+            canvas,
+            t,
+            left_x,
+            list_y + 40,
+            left_w,
+            list_h - 40,
+            state.tr("storage.none"),
         )
     else:
         row_h = 21
@@ -885,7 +1103,7 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
                 canvas,
                 left_x + left_w - 20,
                 ry + 3,
-                format_size(system.size_bytes),
+                format_size(system.size_bytes, lang),
                 t.text if is_sel else t.muted,
                 "small",
             )
@@ -902,7 +1120,15 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
 
     system = state.selected_system()
     if system is None:
-        _empty_message(canvas, t, right_x, list_y + 30, right_w, list_h - 30, "No selection")
+        _empty_message(
+            canvas,
+            t,
+            right_x,
+            list_y + 30,
+            right_w,
+            list_h - 30,
+            state.tr("common.no_selection"),
+        )
         return
     ix = right_x + 12
     iw = right_w - 24
@@ -914,7 +1140,11 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
         list_y + 31,
         fit_text(
             canvas,
-            f"{format_int(system.games)} ROMs · {format_size(system.size_bytes)}",
+            state.tr(
+                "storage.roms_size",
+                games=format_int(system.games, lang),
+                size=format_size(system.size_bytes, lang),
+            ),
             "small",
             iw,
         ),
@@ -922,7 +1152,7 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
         "small",
     )
     _divider(canvas, t, ix, list_y + 50, iw)
-    canvas.draw_text(ix, list_y + 59, "Extensions", t.text, "bold")
+    canvas.draw_text(ix, list_y + 59, state.tr("common.extensions"), t.text, "bold")
     exts = sorted(
         system.extensions.items(),
         key=lambda kv: (-system.ext_sizes.get(kv[0], 0), -kv[1], kv[0]),
@@ -938,7 +1168,11 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas,
             ix + iw,
             ry,
-            f"{format_int(count)} · {format_size(system.ext_sizes.get(ext, 0))}",
+            state.tr(
+                "common.count_size",
+                count=format_int(count, lang),
+                size=format_size(system.ext_sizes.get(ext, 0), lang),
+            ),
             t.muted,
             "small",
         )
@@ -959,6 +1193,7 @@ def _render_storage(canvas: Canvas, state: DashboardState, now: float) -> None:
 
 def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     t = state.theme
+    lang = state.settings.language
     snap = state.snapshot
     totals = aggregate.totals(snap)
     top = 86
@@ -966,8 +1201,8 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     _panel(canvas, t, MARGIN, top, panel_w, 86, accent=t.magenta)
     ix = MARGIN + 12
     iw = panel_w - 24
-    canvas.draw_text(ix, top + 9, "Scrape coverage", t.text, "bold")
-    total_text = f"{format_int(totals.games)} ROMs"
+    canvas.draw_text(ix, top + 9, state.tr("scraping.title"), t.text, "bold")
+    total_text = state.tr("scraping.total", games=format_int(totals.games, lang))
     _chip(
         canvas, t,
         ix + iw - (canvas.text_width(total_text, "small") + 10),
@@ -980,18 +1215,32 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     col_w = (iw - col_gap) // 2
     for idx, (label, pct, count, color) in enumerate(
         [
-            ("Image", totals.coverage_image_pct, totals.with_image, t.cyan),
-            ("Description", totals.coverage_desc_pct, totals.with_desc, t.magenta),
+            (
+                state.tr("scraping.image"),
+                totals.coverage_image_pct,
+                totals.with_image,
+                t.cyan,
+            ),
+            (
+                state.tr("scraping.description"),
+                totals.coverage_desc_pct,
+                totals.with_desc,
+                t.magenta,
+            ),
         ]
     ):
         cx = ix + idx * (col_w + col_gap)
         canvas.draw_text(cx, top + 30, label, t.muted, "small")
-        canvas.draw_text(cx, top + 44, format_pct(pct), color, "title")
+        canvas.draw_text(cx, top + 44, format_pct(pct, lang), color, "title")
         _right_text(
             canvas,
             cx + col_w,
             top + 52,
-            f"{format_int(count)} of {format_int(totals.games)}",
+            state.tr(
+                "common.count_of",
+                count=format_int(count, lang),
+                total=format_int(totals.games, lang),
+            ),
             t.muted,
             "small",
         )
@@ -1002,24 +1251,33 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     _panel(canvas, t, MARGIN, list_y, panel_w, list_h, accent=t.cyan)
     ix = MARGIN + 12
     iw = panel_w - 24
-    canvas.draw_text(ix, list_y + 9, "Coverage by system", t.text, "bold")
+    canvas.draw_text(
+        ix, list_y + 9, state.tr("scraping.coverage_by_system"), t.text, "bold"
+    )
     systems = state.current_systems()
 
     if not systems:
         _empty_message(
-            canvas, t,
+            canvas,
+            t,
             MARGIN,
             list_y + 36,
             panel_w,
             list_h - 36,
-            "No systems found",
+            state.tr("common.no_systems"),
         )
         return
 
     header_y = list_y + 34
-    canvas.draw_text(ix + 2, header_y, "System", t.faint, "small")
-    canvas.draw_text(MARGIN + 146, header_y, "Image", t.faint, "small")
-    canvas.draw_text(MARGIN + 344, header_y, "Description", t.faint, "small")
+    canvas.draw_text(
+        ix + 2, header_y, state.tr("scraping.column.system"), t.faint, "small"
+    )
+    canvas.draw_text(
+        MARGIN + 146, header_y, state.tr("scraping.image"), t.faint, "small"
+    )
+    canvas.draw_text(
+        MARGIN + 344, header_y, state.tr("scraping.description"), t.faint, "small"
+    )
 
     row_h = 21
     list_top = list_y + 52
@@ -1064,7 +1322,7 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas,
             img_x + img_w + 40,
             ry + 3,
-            format_pct(system.image_pct),
+            format_pct(system.image_pct, lang),
             t.cyan if is_sel else t.muted,
             "small",
         )
@@ -1087,7 +1345,7 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas,
             desc_x + desc_w + 40,
             ry + 3,
-            format_pct(system.desc_pct),
+            format_pct(system.desc_pct, lang),
             t.magenta if is_sel else t.muted,
             "small",
         )
@@ -1128,6 +1386,7 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.status_error,
         state.status_text,
         state.theme.name,
+        state.settings.language,
     )
 
 

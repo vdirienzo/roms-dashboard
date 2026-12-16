@@ -1,13 +1,78 @@
+import ast
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from roms_dashboard.model import Snapshot, SystemStats
-from roms_dashboard.settings import THEME_NAMES, Settings
+from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import DashboardState
 from roms_dashboard.ui.theme import THEMES
 from roms_dashboard.ui import views
+
+ALLOWED_LITERALS = {
+    # Neutral text that is never translated.
+    "ROM",
+    "//",
+    "DECK",
+    "RG40XX-H",
+    "TOP 5",
+    "—",
+    "…",
+    # Keycaps.
+    "L1/R1",
+    "Up/Down",
+    "Left/Right",
+    "Start/Select",
+    "A",
+    "B",
+    # Font names, triangle directions and format fragments.
+    "small",
+    "normal",
+    "bold",
+    "title",
+    "huge",
+    "left",
+    "right",
+    "up",
+    "down",
+    "/",
+    "02d",
+    "",
+    # Not drawn text: the separators of the footer hints, a sort key, an
+    # attribute name, the time format of the status chip and the keys of the
+    # animation caches.
+    " ",
+    "   ",
+    "games",
+    "anim_started",
+    "%H:%M",
+    "key",
+    "buffer",
+    "bars",
+    "donuts",
+}
+
+
+def string_literals(source: str) -> list[tuple[int, str]]:
+    """String constants that are neither docstrings, nor catalog keys (they
+    contain a dot), nor in ALLOWED_LITERALS."""
+    tree = ast.parse(source)
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)):
+            doc = ast.get_docstring(node, clean=False)
+            if doc is not None:
+                docstrings.add(doc)
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+            if text in docstrings or text in ALLOWED_LITERALS or "." in text:
+                continue
+            found.append((node.lineno, text))
+    return found
 
 
 def rich_snapshot():
@@ -176,19 +241,96 @@ class ViewsTests(unittest.TestCase):
     def test_hints_show_only_navigation_and_exit(self):
         state = DashboardState(rich_snapshot())
         hints = []
-        for tab in range(4):
+        for tab in range(5):
             state.set_tab(tab)
             hints.append(views.view_hints(state))
-        self.assertTrue(all("Exit" in h for h in hints))
-        self.assertTrue(all("View" in h for h in hints))
-        # the removed options must not be advertised any more
-        for hint in hints:
-            self.assertNotIn("Sort", hint)
-            self.assertNotIn("Extension", hint)
-            self.assertNotIn("Filter", hint)
-            self.assertNotIn("Clear", hint)
+        for hint in hints[:4]:
+            self.assertIn("Exit", hint)
+            self.assertIn("View", hint)
+            # the removed options must not be advertised any more
+            for removed in ("Sort", "Extension", "Filter", "Clear"):
+                self.assertNotIn(removed, hint)
         self.assertIn("Move", hints[1])
         self.assertNotIn("Move", hints[0])
+        # The settings tab shows four hints and no Exit.
+        self.assertEqual(hints[4], "Up/Down Move   Left/Right Change   A Select   B Back")
+
+    def test_hints_are_translated(self):
+        state = DashboardState(rich_snapshot(), settings=Settings(language="es"))
+        state.set_tab(0)
+        self.assertEqual(views.view_hints(state), "L1/R1 Vista   Start/Select Salir")
+
+    def test_every_language_renders_every_tab(self):
+        snap = rich_snapshot()
+        for language in LANGUAGES:
+            state = DashboardState(snap, settings=Settings(language=language))
+            for tab in range(4):
+                state.set_tab(tab)
+                canvas = Canvas(640, 480, state.theme.bg)
+                views.render_dashboard(canvas, state)
+                colors = {
+                    tuple(canvas.buffer[i : i + 3])
+                    for i in range(0, len(canvas.buffer), 3 * 97)
+                }
+                self.assertGreater(len(colors), 5, f"{language} tab {tab}")
+
+    def test_language_change_changes_the_frame(self):
+        state = DashboardState(rich_snapshot())
+        canvas = Canvas(640, 480, state.theme.bg)
+        views.render_dashboard(canvas, state)
+        english = bytes(canvas.buffer)
+        state.settings.language = "de"
+        views.render_dashboard(canvas, state)
+        self.assertNotEqual(bytes(canvas.buffer), english)
+
+    def test_every_drawn_key_exists_in_the_catalog(self):
+        missing = []
+        state = DashboardState(rich_snapshot())
+        original = state.tr
+
+        def spy(key, **params):
+            text = original(key, **params)
+            if text == key:
+                missing.append(key)
+            return text
+
+        state.tr = spy
+        for tab in range(4):
+            state.set_tab(tab)
+            views.render_dashboard(Canvas(640, 480, state.theme.bg), state)
+        self.assertEqual(missing, [])
+
+    def test_views_have_no_untranslated_literals(self):
+        source = Path(views.__file__).read_text(encoding="utf-8")
+        self.assertEqual(string_literals(source), [])
+
+    def test_views_have_no_rgb_literals(self):
+        """Colors come from the theme: views.py must not write an RGB tuple.
+
+        A tuple that is the operand of a comparison (tab in (1, 2, 3)) is not
+        a color, so those are skipped.
+        """
+        tree = ast.parse(Path(views.__file__).read_text(encoding="utf-8"))
+        compared = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare):
+                operands = [node.left, *node.comparators]
+                compared.update(id(child) for child in operands)
+        found = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Tuple) or len(node.elts) != 3:
+                continue
+            if id(node) in compared:
+                continue
+            if all(
+                isinstance(el, ast.Constant)
+                and isinstance(el.value, int)
+                and not isinstance(el.value, bool)
+                and 0 <= el.value <= 255
+                for el in node.elts
+            ):
+                found.append((node.lineno, tuple(el.value for el in node.elts)))
+        self.assertEqual(found, [])
 
     def test_every_theme_renders_every_tab(self):
         snap = rich_snapshot()
