@@ -59,6 +59,14 @@ Report back: the files you changed, every test command you ran with its result,
 and anything you could not do or are unsure about.
 ```
 
+### Execution notes
+
+This plan was executed on 2026-12-16 on `main`, with one commit per task.
+Implementers never ran git; the orchestrator ran the full suite and committed at each wave gate.
+The notes marked *Execution note* inside the tasks record where the implementation deviates from the text of this plan, and why.
+The plan text itself is left as written: its steps, code blocks and tests are not rewritten.
+The notes for Tasks 12–15 are added at the end of the execution.
+
 ### Waves
 
 | Wave | Tasks (parallel) | Needs |
@@ -307,6 +315,9 @@ Report the files changed (`tools/gen_font.py`, `roms_dashboard/ui/font_data.py`,
 ---
 
 ### Task 2: Settings model and persistence
+
+> **Execution note (2026-12-16).** The inlined atomic-write block of Step 3 (line 557) and the patch target `"roms_dashboard.settings.os.replace"` of Step 1 (line 458) are not what was implemented: by the human's decision the block was extracted into a shared helper `roms_dashboard/atomic.py` (`atomic_write_text(path, text, prefix)`), used by both `model.save_snapshot` and `settings.save_settings`, and the atomicity test patches `roms_dashboard.atomic.os.replace` (commit 4ae566c).
+> `load_settings` also catches `RecursionError`, because this task's Interfaces line says it never raises; a nested-JSON case was added to `test_broken_file_yields_defaults`.
 
 **Files:**
 - Create: `roms_dashboard/settings.py`
@@ -580,6 +591,8 @@ Report the two files created and the test result. Do not run git.
 ---
 
 ### Task 3: Input map — new actions and corrected keycodes
+
+> **Execution note (2026-12-16).** Step 3 (lines 857–915) prescribes two verbatim if-chains; by the human's decision there is one module-level table `_SDL_BUTTON_ACTIONS` in `input_map.py`, read by `controller_button_to_action` and by the generic branch of `joystick_button_to_action`, and the refactor left `tests/test_sdl.py` unchanged (commit 695fd5e).
 
 **Files:**
 - Modify: `roms_dashboard/ui/input_map.py`
@@ -1807,6 +1820,8 @@ Report the files created and changed and the test result. Do not run git.
 
 ### Task 6: State — tabs, settings, theme and language
 
+> **Execution note (2026-12-16).** The rewritten `StateTests.test_tab_navigation_wraps` of Step 1 (around lines 2021–2033) expects `right` on the settings tab to wrap to tab 0; on the settings tab left/right change the selected row's value (this plan's own decision 2 and its Settings section), so the implemented test drops the `right` → tab 0 step and ends with `assertEqual(tab, 4)`.
+
 **Files:**
 - Modify: `roms_dashboard/ui/state.py`
 - Modify: `roms_dashboard/ui/views.py` (only the loop of `_draw_tabs`)
@@ -2379,6 +2394,10 @@ Report the files changed and the test results. Do not run git.
 
 ### Task 7: Spanish catalog
 
+> **Execution note (2026-12-16).** The `tests/test_locale_es.py` block of Step 1 (around lines 2395–2414) shows `import re`, `PLACEHOLDER`, `placeholders()` and `test_same_placeholders_as_english`; the four `tests/test_locale_*.py` files do not carry them.
+> By the human's decision they were trimmed to 24 lines each, because `tests/test_i18n.py` already asserts the placeholders; the key-set, empty-string and spot-check tests are kept.
+> The same deviation applies to the blocks of Tasks 8, 9 and 10.
+
 **Files:**
 - Create: `roms_dashboard/ui/locales/es.py`
 - Create: `tests/test_locale_es.py`
@@ -2541,6 +2560,9 @@ Report the two files created and the test results. Do not run git.
 ---
 
 ### Task 8: French catalog
+
+> **Execution note (2026-12-16).** Line 2619 shows `"tab.scraping": "Scrapage"`; the French catalog uses `"Scraping"`, like every other language (human decision, fix round 1).
+> The `tests/test_locale_fr.py` block of Step 1 was trimmed like the Spanish one: see the note on Task 7.
 
 **Files:**
 - Create: `roms_dashboard/ui/locales/fr.py`
@@ -2705,6 +2727,8 @@ Report the two files created and the test results. Do not run git.
 
 ### Task 9: Italian catalog
 
+> **Execution note (2026-12-16).** The `tests/test_locale_it.py` block of Step 1 was trimmed like the Spanish one: see the note on Task 7.
+
 **Files:**
 - Create: `roms_dashboard/ui/locales/it.py`
 - Create: `tests/test_locale_it.py`
@@ -2867,6 +2891,8 @@ Report the two files created and the test results. Do not run git.
 ---
 
 ### Task 10: German catalog
+
+> **Execution note (2026-12-16).** The `tests/test_locale_de.py` block of Step 1 was trimmed like the Spanish one: see the note on Task 7.
 
 **Files:**
 - Create: `roms_dashboard/ui/locales/de.py`
@@ -3032,6 +3058,9 @@ Report the two files created and the test results. Do not run git.
 ## Wave 4
 
 ### Task 11: Theme pass in views
+
+> **Execution note (2026-12-16).** The guard of the Step 5 script (line 3408) inserts a second theme argument into the existing call `_paint_background(canvas, t)`; the implementer corrected it, and Tasks 12 and 13 use replacement tables instead of that script.
+> The task's run was cut off by the one-hour limit of background tasks after Steps 1–8 and resumed; the default cyberpunk frames are byte-identical to the previous version (15 frames, 0 differing pixels).
 
 **Files:**
 - Modify: `roms_dashboard/ui/views.py`
@@ -3590,6 +3619,10 @@ Report the files changed, the counts printed by the script, the result of the gr
 
 ### Task 12: i18n pass in views
 
+> **Execution note (2026-12-16).** The `ALLOWED_LITERALS` whitelist of `tests/test_views.py` is longer than the one in Step 1: the code that this task's own Steps 3 and 4 require compares and caches nine non-drawn literals (`" "`, `"   "`, `"%H:%M"`, `"games"`, `"anim_started"`, `"key"`, `"buffer"`, `"bars"`, `"donuts"`), which were added in one commented block.
+> The structural test `test_views_have_no_rgb_literals` is not in the plan: it was added on the orchestrator's note to pin the "no RGB literal in views.py" invariant, and skips 3-integer tuples used as comparison operands.
+> Two lines of the plan's `_render_summary` exceed 88 columns and were wrapped. The plan says "add four tests" but its block contains five; all five were added.
+
 **Files:**
 - Modify: `roms_dashboard/ui/views.py`
 - Modify: `tests/test_views.py`
@@ -4116,6 +4149,10 @@ Report the files changed and the test results. Do not run git.
 
 ### Task 13: Settings window
 
+> **Execution note (2026-12-16).** The fifth tab shows its title as text, not the gear of Steps 1 and 4: by the human's request, made after the task was implemented, `_draw_gear` and its branch in `_draw_tabs` were removed, so the tab draws `state.tab_title(4)` like the other four ("Settings" in English, the catalog's translation in the other languages). The commit message is therefore "Add the settings window as the fifth tab".
+> The allow-list of `tests/test_views.py` also needed the three row identifiers that `_row_value` compares (`"sync_on_start"`, `"force_sync"`, `"language"`).
+> `test_every_language_renders_every_tab` and `test_every_theme_renders_every_tab` still loop over `range(4)`: the plan does not list them, and the settings tab is covered for every theme and language by the new `test_renders_in_every_theme_and_language`. `pending_sync` was not added to `_frame_key`, because the window does not read it.
+
 **Files:**
 - Create: `roms_dashboard/ui/settings_view.py`
 - Create: `tests/test_settings_view.py`
@@ -4434,6 +4471,9 @@ Report the files created and changed and the test results. Do not run git.
 ## Wave 7
 
 ### Task 14: App and CLI
+
+> **Execution note (2026-12-16).** `test_leaving_the_settings_tab_saves_only_when_something_changed` expects tab 3 after `back`, not the 0 of Step 1: Task 6's landed state returns to the tab the window was opened from.
+> The four tests that render the settings tab (`test_demo_preview_writes_five_views`, `test_preview_honours_theme_and_language`, `test_settings_are_saved_on_quit_and_overrides_are_not`, `test_no_settings_never_writes`) were blocked on `views.RENDERERS[4]` until Task 13 landed; they pass now.
 
 **Files:**
 - Modify: `roms_dashboard/app.py`
@@ -5176,6 +5216,9 @@ Report the files changed and the test results. Do not run git.
 ## Wave 8
 
 ### Task 15: Documentation and final verification
+
+> **Execution note (2026-12-16).** Three README blocks were adjusted when they were applied. Edit 19: the project structure lists `roms_dashboard/atomic.py` (the helper of Task 2's note). Edit 21: the note about the installer says that its rsync excludes `settings.json`, because the installer (outside this repository) was changed to do so. Edit 22: the uninstall block no longer copies `gamelist.xml` to `gamelist.xml.bak-roms-dashboard-*`, because the installer and the manual blocks no longer create those backups (a follow-up requested by the human).
+> The French example of edit 5 uses U+202F, the separator the app prints. Edit 17's test count is the number of tests of the final run.
 
 **Files:**
 - Modify: `README.md`

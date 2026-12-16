@@ -3,6 +3,11 @@
 Design spec for `roms-dashboard`. Date: 2026-12-16. Status: approved in
 conversation. The implementation plan is a separate document.
 
+Implementation note (2026-12-16): the fifth tab shows its title as text
+(`Settings` in English, the catalog's translation in the other languages),
+not the gear icon this document describes. The human asked for the change
+after the first implementation.
+
 ## 1. Goal
 
 Add a settings window to the dashboard, reached as a fifth tab with a gear
