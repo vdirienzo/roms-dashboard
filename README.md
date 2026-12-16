@@ -801,7 +801,7 @@ python3 main.py --scan-only --report /tmp/roms-report.txt --root /path/roms --es
 
 | Option | Effect |
 |---|---|
-| `--demo` | Use the built-in sample snapshot (33 systems). No scan, no cache. |
+| `--demo` | Use the built-in sample snapshot (34 systems, all Health findings and full Profile metadata). No scan, no cache. |
 | `--windowed` | 640×480 window instead of fullscreen. |
 | `--root DIR` | ROMs directory (default `/userdata/roms`). |
 | `--es-systems FILE` | Path to `es_systems.cfg` (default `/usr/share/emulationstation/es_systems.cfg`). |
@@ -836,7 +836,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-400 tests, standard library only, a few seconds. They cover the counting rules
+404 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings,
 duplicates, name lists and their caps, genres, years, play statistics, scan
 progress and duration), the snapshot JSON and the atomic cache (schema
@@ -850,9 +850,10 @@ state (seven tabs, sort, filter, paging), the eight settings rows, the
 dropdown and the Export report confirmation modal (path shown, Cancel default,
 arrows, A confirm, B cancel), the rendering of every view in every theme and
 language (including empty and scanning states and the animation), the Health
-and Profile views, the app loop with a fake backend (progress, change summary,
-visible battery and clock, idle exit, report export after confirmation), the
-command-line
+and Profile views, the demo snapshot (all Health findings with sample names,
+duplicates, an unconfigured folder and complete Profile metadata), the app
+loop with a fake backend (progress, change summary, visible battery and clock,
+idle exit, report export after confirmation), the command-line
 options, the input mappings of every profile (including X, Y, L2 and R2) and
 an SDL2 smoke test with the dummy video driver (skipped when `libSDL2` is not
 installed).
@@ -949,7 +950,7 @@ The three phases added since (scan progress, change summary, X/Y and L2/R2
 and the Health tab; per-ROM data, the Profile tab and the text report;
 battery and clock chips and the idle exit) and the Settings rework (Show
 battery and Show clock, dropdowns changed with A, export confirmation modal)
-were verified on a PC only: 400 unit tests and headless previews. Nothing of
+were verified on a PC only: 404 unit tests and headless previews. Nothing of
 them has been run on the console yet.
 
 Not yet validated on the console (pending):

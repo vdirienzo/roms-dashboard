@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from .model import Snapshot, SystemStats
+from .model import PlayedGame, Snapshot, SystemStats
 
 # (name, display name, games, size in MiB, main ext, image %, desc %)
 SYSTEMS = [
@@ -43,11 +43,173 @@ SYSTEMS = [
     ("easyrpg", "EasyRPG", 4, 190, "easyrpg", 25, 25),
 ]
 
+# A folder found under /userdata/roms that is not in es_systems.cfg.
+UNCONFIGURED_SYSTEMS = [
+    ("homebrew", "Homebrew", 12, 96, "7z", 58, 42),
+]
+
+GENRES = (
+    "Action",
+    "Adventure",
+    "RPG",
+    "Platform",
+    "Shooter",
+    "Racing",
+    "Puzzle",
+    "Sports",
+    "Fighting",
+    "Strategy",
+    "Simulation",
+    "Music",
+)
+
+GAME_TITLES = {
+    "mame": ("Metal Slug 3", "Street Fighter III", "Dodonpachi", "KOF 2002"),
+    "megadrive": ("Sonic the Hedgehog 2", "Streets of Rage 2", "Gunstar Heroes", "Phantasy Star IV"),
+    "gb": ("Tetris", "Super Mario Land 2", "Link's Awakening", "Wario Land"),
+    "snes": ("Super Mario World", "Chrono Trigger", "Super Metroid", "Zelda: A Link to the Past"),
+    "nes": ("Super Mario Bros. 3", "Mega Man 2", "Castlevania III", "Metroid"),
+    "psp": ("Monster Hunter Freedom Unite", "Persona 3 Portable", "God of War", "Patapon 2"),
+    "naomi": ("Crazy Taxi", "Marvel vs. Capcom 2", "Virtua Tennis", "House of the Dead 2"),
+    "saturn": ("Panzer Dragoon Saga", "NiGHTS into Dreams", "Guardian Heroes", "Radiant Silvergun"),
+    "psx": ("Final Fantasy VII", "Metal Gear Solid", "Castlevania: SotN", "Resident Evil 2"),
+    "dreamcast": ("Sonic Adventure 2", "Shenmue", "Jet Set Radio", "Skies of Arcadia"),
+    "gba": ("Pokemon Emerald", "Metroid Fusion", "Advance Wars", "Golden Sun"),
+    "gbc": ("Pokemon Crystal", "Zelda: Oracle of Ages", "Wario Land 3", "Metal Gear Solid"),
+    "nds": ("Pokemon HeartGold", "Mario Kart DS", "Chrono Trigger DS", "Castlevania: OoE"),
+    "n64": ("Super Mario 64", "Zelda: Ocarina of Time", "GoldenEye 007", "Mario Kart 64"),
+    "pcengine": ("Bonk's Revenge", "Castlevania: Rondo of Blood", "Ys Book I & II", "Bomberman '94"),
+    "mastersystem": ("Alex Kidd in Miracle World", "Phantasy Star", "Wonder Boy III", "Golden Axe Warrior"),
+    "gamegear": ("Sonic the Hedgehog", "Shining Force", "Dragon Crystal", "Columns"),
+    "atari2600": ("Pitfall!", "Adventure", "River Raid", "Yars' Revenge"),
+    "atari7800": ("Ninja Golf", "Food Fight", "Commando", "Xevious"),
+    "lynx": ("Chip's Challenge", "California Games", "Blue Lightning", "Ninja Gaiden"),
+    "wswan": ("Gunpey", "Rockman EXE WS", "Makai Toushi SaGa", "Digimon Adventure"),
+    "wswanc": ("Final Fantasy", "Judgement Silversword", "Dicing Knight", "Front Mission"),
+    "zxspectrum": ("Manic Miner", "Jet Set Willy", "Chuckie Egg", "Sabre Wulf"),
+    "amiga500": ("Lemmings", "Kick Off 2", "Speedball 2", "Turrican II"),
+    "c64": ("Last Ninja 2", "Boulder Dash", "Impossible Mission", "IK+"),
+    "sg1000": ("Flicky", "Penguin Land", "Girl's Garden", "Hustle Chumy"),
+    "neogeo": ("Metal Slug", "King of Fighters '98", "Samurai Shodown II", "Real Bout"),
+    "fds": ("Zelda: The Hyrule Fantasy", "Metroid", "Kid Icarus", "Castlevania"),
+    "vectrex": ("Mine Storm", "Armor Attack", "Scramble", "Berzerk"),
+    "intellivision": ("Astrosmash", "Night Stalker", "AD&D", "B-17 Bomber"),
+    "pcfx": ("Battle Heat", "Shangri-La", "Pia Carrot", "Nec PC-FX Demo"),
+    "3do": ("Road Rash", "Need for Speed", "Gex", "Star Control II"),
+    "easyrpg": ("Yume Nikki", "Ib", "RPG Maker Demo", "Orange"),
+    "homebrew": ("Homebrew Platformer", "Homebrew Shooter", "Homebrew Puzzle", "Homebrew Racing"),
+}
+
+DUPLICATE_GROUPS = {
+    "snes": [
+        ["Super Mario World (USA).sfc", "Super Mario World (Europe).sfc"],
+        ["Chrono Trigger (USA).sfc", "Chrono Trigger (Japan).sfc"],
+    ],
+    "megadrive": [
+        ["Sonic the Hedgehog 2 (USA).md", "Sonic the Hedgehog 2 (World).md"],
+        ["Gunstar Heroes (USA).md", "Gunstar Heroes (Europe).md"],
+    ],
+    "psx": [
+        ["Final Fantasy VII (Disc 1).chd", "Final Fantasy VII (Disc 1) (Rev 1).chd"],
+        ["Metal Gear Solid (USA).chd", "Metal Gear Solid (Europe).chd"],
+    ],
+    "gb": [
+        ["Tetris (World).gb", "Tetris (Japan).gb"],
+    ],
+}
+
+# (name, play count, gametime seconds, last played) per system.
+DEMO_PLAYED = {
+    "snes": [
+        ("Chrono Trigger", 42, 96 * 3600, "2026-12-01"),
+        ("Super Metroid", 18, 31 * 3600, "2026-11-18"),
+    ],
+    "psx": [
+        ("Final Fantasy VII", 31, 118 * 3600, "2026-12-10"),
+        ("Metal Gear Solid", 12, 24 * 3600, "2026-10-22"),
+    ],
+    "megadrive": [
+        ("Sonic the Hedgehog 2", 27, 19 * 3600, "2026-11-03"),
+        ("Streets of Rage 2", 19, 14 * 3600, "2026-09-15"),
+    ],
+    "gb": [
+        ("Tetris", 64, 28 * 3600, "2026-12-12"),
+        ("Link's Awakening", 9, 16 * 3600, "2026-08-30"),
+    ],
+    "gba": [
+        ("Pokemon Emerald", 23, 54 * 3600, "2026-12-05"),
+        ("Metroid Fusion", 8, 11 * 3600, "2026-10-01"),
+    ],
+    "nes": [
+        ("Super Mario Bros. 3", 22, 12 * 3600, "2026-09-18"),
+    ],
+    "psp": [
+        ("Monster Hunter Freedom Unite", 15, 72 * 3600, "2026-11-25"),
+        ("Crisis Core", 6, 29 * 3600, "2026-07-12"),
+    ],
+    "dreamcast": [
+        ("Shenmue", 4, 33 * 3600, "2026-06-20"),
+    ],
+    "saturn": [
+        ("Panzer Dragoon Saga", 3, 28 * 3600, "2026-05-14"),
+    ],
+    "n64": [
+        ("Zelda: Ocarina of Time", 11, 41 * 3600, "2026-10-09"),
+    ],
+    "nds": [
+        ("Pokemon HeartGold", 14, 47 * 3600, "2026-11-11"),
+    ],
+    "mame": [
+        ("Metal Slug 3", 35, 26 * 3600, "2026-12-08"),
+        ("Street Fighter III", 21, 18 * 3600, "2026-08-21"),
+    ],
+    "neogeo": [
+        ("King of Fighters '98", 16, 21 * 3600, "2026-07-04"),
+    ],
+    "homebrew": [
+        ("Homebrew Platformer", 5, 4 * 3600, "2026-04-02"),
+    ],
+}
+
+
+def _distribute(total: int, weights: list[int]) -> list[int]:
+    """Split total into positive counts following weights, summing exactly."""
+    weights = weights[:total]
+    if not weights or total <= 0:
+        return []
+    total_w = sum(weights)
+    counts = [max(1, round(total * w / total_w)) for w in weights]
+    diff = total - sum(counts)
+    index = 0
+    while diff != 0 and counts:
+        if diff > 0:
+            counts[index % len(counts)] += 1
+            diff -= 1
+        else:
+            target = next((i for i, c in enumerate(counts) if c > 1), None)
+            if target is None:
+                break
+            counts[target] -= 1
+            diff += 1
+        index += 1
+    return counts
+
+
+def _sample_names(name: str, display: str, count: int, offset: int = 0) -> list[str]:
+    if count <= 0:
+        return []
+    pool = GAME_TITLES.get(name)
+    if not pool:
+        pool = tuple(f"{display} Demo {i + 1}" for i in range(4))
+    return [pool[(offset + i) % len(pool)] for i in range(min(count, 3))]
+
 
 def build_demo_snapshot() -> Snapshot:
     rng = random.Random(40)
     systems: list[SystemStats] = []
-    for name, display, games, size_mib, main_ext, image_pct, desc_pct in SYSTEMS:
+    entries = [(entry, True) for entry in SYSTEMS]
+    entries += [(entry, False) for entry in UNCONFIGURED_SYSTEMS]
+    for index, ((name, display, games, size_mib, main_ext, image_pct, desc_pct), known) in enumerate(entries):
         size = size_mib * 1024 * 1024
         second = None
         if name in ("psx", "saturn", "dreamcast"):
@@ -65,11 +227,56 @@ def build_demo_snapshot() -> Snapshot:
         with_desc = min(games, round(games * desc_pct / 100))
         unlisted = min(games - with_image, rng.choice([0, 0, 0, 1, 2])) if image_pct < 100 else 0
         gamelist_entries = games - unlisted + (rng.choice([0, 0, 1, 3]) if name in ("mame", "snes", "nes") else 0)
+
+        missing_image = games - with_image
+        missing_desc = games - with_desc
+        ghost = max(0, gamelist_entries - (games - unlisted))
+        if name in ("mame", "snes", "nes", "psx") and ghost == 0:
+            ghost = 1 + (index % 3)
+            gamelist_entries = games - unlisted + ghost
+        duplicate_groups = [list(group) for group in DUPLICATE_GROUPS.get(name, [])]
+        duplicate_files = sum(len(group) - 1 for group in duplicate_groups)
+        average_file = max(1_048_576, size // max(1, games)) if games else 0
+        duplicate_bytes = duplicate_files * average_file
+
+        with_genre = min(games, max(1, round(games * (0.58 + (index % 4) * 0.07)))) if games else 0
+        pool = list(GENRES)
+        rng.shuffle(pool)
+        genre_count = min(len(pool), max(1, min(4, with_genre))) if with_genre else 0
+        genre_names = pool[:genre_count]
+        genre_weights = [5, 3, 2, 1][:genre_count]
+        genres = dict(zip(genre_names, _distribute(with_genre, genre_weights)))
+
+        with_year = min(games, max(1, round(games * (0.62 + (index % 5) * 0.06)))) if games else 0
+        base_year = 1977 + (index * 5) % 34
+        year_candidates = sorted({min(2024, base_year + offset) for offset in (0, 2, 4, 7, 11)})
+        year_count = min(len(year_candidates), max(1, min(5, with_year))) if with_year else 0
+        years_chosen = year_candidates[:year_count]
+        year_weights = [4, 3, 2, 2, 1][:year_count]
+        years = {
+            str(year): count
+            for year, count in zip(years_chosen, _distribute(with_year, year_weights))
+        }
+
+        explicit_played = [
+            PlayedGame(name=title, playcount=playcount, gametime=gametime, lastplayed=lastplayed)
+            for title, playcount, gametime, lastplayed in DEMO_PLAYED.get(name, [])
+        ]
+        played = max(
+            len(explicit_played),
+            max(1, round(games * (0.03 + (index % 4) * 0.02))) if games >= 3 else 0,
+        )
+        play_seconds = max(
+            sum(game.gametime for game in explicit_played),
+            played * (900 + (index % 5) * 600),
+        )
+        favorites = min(played, max(1, played // 3)) if played else 0
+
         systems.append(
             SystemStats(
                 name=name,
                 display_name=display,
-                known=True,
+                known=known,
                 games=games,
                 size_bytes=size,
                 extensions=exts,
@@ -78,15 +285,30 @@ def build_demo_snapshot() -> Snapshot:
                 with_image=with_image,
                 with_desc=with_desc,
                 unlisted=unlisted,
-                missing_image=games - with_image,
-                missing_desc=games - with_desc,
-                ghost=max(0, gamelist_entries - (games - unlisted)),
+                missing_image=missing_image,
+                missing_desc=missing_desc,
+                ghost=ghost,
+                unlisted_names=_sample_names(name, display, unlisted, 0),
+                missing_image_names=_sample_names(name, display, missing_image, 1),
+                missing_desc_names=_sample_names(name, display, missing_desc, 2),
+                ghost_names=_sample_names(name, display, ghost, 3),
+                duplicate_groups=duplicate_groups,
+                duplicate_files=duplicate_files,
+                duplicate_bytes=duplicate_bytes,
+                genres=genres,
+                years=years,
+                with_genre=with_genre,
+                with_year=with_year,
+                played=played,
+                play_seconds=play_seconds,
+                favorites=favorites,
+                most_played=explicit_played,
             )
         )
     return Snapshot(
         root="/userdata/roms",
         storage_total=112 * 1024**3,
-        storage_free=int(13.7 * 1024**3),
+        storage_free=int(2.4 * 1024**3),
         systems=systems,
         # The preview and --demo show the duration chip and the warnings row.
         warnings=["Demo data: no console was scanned"],
