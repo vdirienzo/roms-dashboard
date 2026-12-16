@@ -187,15 +187,33 @@ class StateTests(unittest.TestCase):
         self.state = DashboardState(sample_snapshot())
 
     def test_tab_navigation_wraps(self):
-        self.assertEqual(TABS, ("Overview", "Systems", "Storage", "Scraping"))
+        self.assertEqual(
+            TABS, ("overview", "systems", "storage", "scraping", "settings")
+        )
         self.assertEqual(self.state.tab, 0)
         self.state.handle_action("right")
         self.assertEqual(self.state.tab, 1)
         self.state.handle_action("left")
         self.state.handle_action("left")
-        self.assertEqual(self.state.tab, 3)
-        self.state.handle_action("right")
+        self.assertEqual(self.state.tab, 4)
+
+    def test_view_actions_switch_tabs(self):
+        self.state.handle_action("next_view")
+        self.assertEqual(self.state.tab, 1)
+        self.state.handle_action("prev_view")
+        self.state.handle_action("prev_view")
+        self.assertEqual(self.state.tab, 4)
+        self.state.handle_action("next_view")
         self.assertEqual(self.state.tab, 0)
+
+    def test_accept_and_back_are_ignored_outside_settings(self):
+        for tab in range(4):
+            self.state.set_tab(tab)
+            self.state.handle_action("accept")
+            self.state.handle_action("back")
+            self.assertEqual(self.state.tab, tab)
+            self.assertFalse(self.state.pending_sync)
+            self.assertIsNone(self.state.settings_to_save())
 
     def test_systems_sort_cycle_and_selection_clamp(self):
         state = self.state
@@ -283,7 +301,7 @@ class StateTests(unittest.TestCase):
         state.set_tab(1)
         self.assertEqual(state.selected, 1)
         empty = DashboardState(Snapshot())
-        for tab in range(4):
+        for tab in range(5):
             empty.set_tab(tab)
             empty.move(1)
             self.assertIsNone(empty.selected_system())

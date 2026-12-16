@@ -397,13 +397,14 @@ def _draw_tabs(canvas: Canvas, state: DashboardState) -> None:
     y = 43
     h = 29
     tab_w = WIDTH // len(state_mod.TABS)
-    for idx, title in enumerate(state_mod.TABS):
+    for idx in range(len(state_mod.TABS)):
         x = idx * tab_w
         active = idx == state.tab
         if active:
             _chamfer_fill(canvas, x + 7, y + 3, tab_w - 14, h - 5, 6, mix(BG, CYAN, 0.55))
             _chamfer_fill(canvas, x + 8, y + 4, tab_w - 16, h - 7, 5, PANEL_ALT)
             canvas.fill_rect(x + 20, y + h - 4, tab_w - 40, 2, CYAN)
+        title = state.tab_title(idx)
         color = CYAN if active else MUTED
         font = "bold" if active else "normal"
         tw = canvas.text_width(title, font)
