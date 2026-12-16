@@ -1,0 +1,23 @@
+import unittest
+
+from roms_dashboard.ui.i18n import STRINGS, tr
+from roms_dashboard.ui.locales import en
+
+
+class FrenchCatalogTests(unittest.TestCase):
+    def test_same_keys_as_english(self):
+        self.assertEqual(set(STRINGS["fr"]), set(en.STRINGS))
+
+    def test_no_empty_strings(self):
+        for key, text in STRINGS["fr"].items():
+            self.assertTrue(text.strip(), key)
+
+    def test_spot_checks(self):
+        self.assertEqual(tr("fr", "status.synced", stamp="23:59"), "SYNCHRONISÉ 23:59")
+        self.assertEqual(tr("fr", "tab.settings"), "Réglages")
+        self.assertEqual(tr("fr", "settings.on"), "OUI")
+        self.assertEqual(tr("fr", "systems.name_unconfigured", name="x"), "x · non configuré")
+
+
+if __name__ == "__main__":
+    unittest.main()
