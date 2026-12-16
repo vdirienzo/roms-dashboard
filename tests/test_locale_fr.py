@@ -16,6 +16,8 @@ class FrenchCatalogTests(unittest.TestCase):
         self.assertEqual(tr("fr", "status.synced", stamp="23:59"), "SYNCHRONISÉ 23:59")
         self.assertEqual(tr("fr", "tab.health"), "Santé")
         self.assertEqual(tr("fr", "tab.settings"), "Réglages")
+        self.assertEqual(tr("fr", "tab.profile"), "Profil")
+        self.assertEqual(tr("fr", "settings.export_report"), "Exporter le rapport")
         self.assertEqual(tr("fr", "settings.on"), "OUI")
         self.assertEqual(tr("fr", "systems.name_unconfigured", name="x"), "x · non configuré")
 

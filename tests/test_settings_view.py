@@ -1,11 +1,13 @@
+import os
 import unittest
+from unittest import mock
 
 from roms_dashboard.model import Snapshot, SystemStats
 from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
-from roms_dashboard.ui import views
+from roms_dashboard.ui import settings_view, views
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.settings_view import _row_value
-from roms_dashboard.ui.state import SETTINGS_TAB, DashboardState
+from roms_dashboard.ui.state import SETTINGS_ROWS, SETTINGS_TAB, DashboardState
 
 
 def make_state(**kwargs) -> DashboardState:
@@ -13,6 +15,21 @@ def make_state(**kwargs) -> DashboardState:
         systems=[SystemStats(name="snes", display_name="SNES", games=1)]
     )
     return DashboardState(snapshot, **kwargs)
+
+
+def drawn(canvas: Canvas, state: DashboardState) -> list[dict]:
+    """Every draw_text call of one frame of state: x, y, text, color and font."""
+    views._ANIM_CACHE = None
+    calls = []
+    original = canvas.draw_text
+
+    def spy(x, y, text, color, font="normal"):
+        calls.append({"x": x, "y": y, "text": text, "color": color, "font": font})
+        return original(x, y, text, color, font)
+
+    with mock.patch.object(canvas, "draw_text", side_effect=spy):
+        views.render_dashboard(canvas, state)
+    return calls
 
 
 def colors(canvas: Canvas) -> set:
@@ -48,6 +65,54 @@ class SettingsViewTests(unittest.TestCase):
         self.assertEqual(_row_value(state, "force_sync"), ("action", "N/A", "faint"))
         self.assertEqual(_row_value(state, "language"), ("choice", "English", "text"))
         self.assertEqual(_row_value(state, "theme"), ("choice", "Cyberpunk", "text"))
+        self.assertEqual(_row_value(state, "export_report"), ("action", "EXPORT", "cyan"))
+
+    def test_every_row_is_drawn(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        canvas = Canvas(640, 480, state.theme.bg)
+        texts = [call["text"] for call in drawn(canvas, state)]
+        self.assertEqual(len(SETTINGS_ROWS), 5)
+        self.assertEqual(settings_view.ROW_H, 48)
+        for row in SETTINGS_ROWS:
+            self.assertIn(state.tr(f"settings.{row}"), texts)
+
+    def test_export_status_lines(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        canvas = Canvas(640, 480, state.theme.bg)
+        views.render_dashboard(canvas, state)
+        clean = bytes(canvas.buffer)
+
+        state.report_status = "done"
+        state.report_path = os.path.join("userdata", "system", "report.txt")
+        calls = drawn(canvas, state)
+        line = [call for call in calls if call["text"] == "Report saved: report.txt"]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line[0]["color"], state.theme.green)
+        self.assertNotEqual(bytes(canvas.buffer), clean)
+
+        state.report_status = "error"
+        state.report_error = "read-only"
+        calls = drawn(canvas, state)
+        line = [call for call in calls if call["text"] == "Could not write the report"]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line[0]["color"], state.theme.red)
+        self.assertNotEqual(bytes(canvas.buffer), clean)
+
+        # The save error keeps priority over the status of the report.
+        state.settings_error = "Read-only file system"
+        texts = [call["text"] for call in drawn(canvas, state)]
+        self.assertIn("Could not save settings", texts)
+        self.assertNotIn("Could not write the report", texts)
+
+        # A new status changes the frame even with the cached static layer.
+        state.settings_error = ""
+        views.render_dashboard(canvas, state)
+        error_frame = bytes(canvas.buffer)
+        state.report_status = "done"
+        views.render_dashboard(canvas, state)
+        self.assertNotEqual(bytes(canvas.buffer), error_frame)
 
     def test_moving_the_row_changes_the_frame(self):
         state = make_state()

@@ -13,6 +13,7 @@ from roms_dashboard.ui.state import (
     SORT_KEYS,
     TAB_HEALTH,
     TAB_OVERVIEW,
+    TAB_PROFILE,
     TAB_SCRAPING,
     TAB_STORAGE,
     TAB_SYSTEMS,
@@ -79,6 +80,10 @@ class SettingsStateTests(unittest.TestCase):
         self.assertEqual(state.tab_title(SETTINGS_TAB), "Settings")
         self.assertEqual(state.settings_row, 0)
         self.assertFalse(state.pending_sync)
+        self.assertFalse(state.pending_report)
+        self.assertEqual(state.report_status, "")
+        self.assertEqual(state.report_path, "")
+        self.assertEqual(state.report_error, "")
         self.assertFalse(state.settings_dirty)
         self.assertEqual(state.settings_error, "")
         self.assertTrue(state.sync_enabled)
@@ -111,16 +116,16 @@ class SettingsStateTests(unittest.TestCase):
             state.handle_action("next_view")
         self.assertEqual(state.tab, SETTINGS_TAB)
         state.handle_action("back")
-        self.assertEqual(state.tab, TAB_HEALTH)  # the tab we came from
+        self.assertEqual(state.tab, TAB_PROFILE)  # the tab we came from
         state.handle_action("prev_view")
-        self.assertEqual(state.tab, TAB_SCRAPING)
+        self.assertEqual(state.tab, TAB_HEALTH)
         state.handle_action("left")
-        self.assertEqual(state.tab, TAB_STORAGE)
-        state.handle_action("right")
         self.assertEqual(state.tab, TAB_SCRAPING)
+        state.handle_action("right")
+        self.assertEqual(state.tab, TAB_HEALTH)
         state.set_tab(SETTINGS_TAB)
         state.handle_action("back")
-        self.assertEqual(state.tab, TAB_SCRAPING)
+        self.assertEqual(state.tab, TAB_HEALTH)
 
     def test_left_and_right_change_tabs_only_outside_settings(self):
         state = make_state()
@@ -143,7 +148,8 @@ class SettingsStateTests(unittest.TestCase):
             state.handle_action("down")
         self.assertEqual(state.settings_row, len(SETTINGS_ROWS) - 1)
         self.assertEqual(
-            SETTINGS_ROWS, ("sync_on_start", "force_sync", "language", "theme")
+            SETTINGS_ROWS,
+            ("sync_on_start", "force_sync", "language", "theme", "export_report"),
         )
 
     def test_toggle_row(self):
@@ -219,6 +225,38 @@ class SettingsStateTests(unittest.TestCase):
         demo.handle_action("accept")
         self.assertFalse(demo.pending_sync)
 
+    def test_export_report_row(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        for _ in range(len(SETTINGS_ROWS) - 1):
+            state.handle_action("down")
+        self.assertEqual(SETTINGS_ROWS[state.settings_row], "export_report")
+        self.assertFalse(state.pending_report)
+        state.handle_action("left")
+        state.handle_action("right")
+        self.assertFalse(state.pending_report)
+        self.assertIsNone(state.settings_to_save())
+        state.handle_action("accept")
+        self.assertTrue(state.pending_report)
+        self.assertIsNone(state.settings_to_save())
+
+        # The other rows never ask for a report.
+        for row in range(len(SETTINGS_ROWS) - 1):
+            other = make_state()
+            other.set_tab(SETTINGS_TAB)
+            for _ in range(row):
+                other.handle_action("down")
+            other.handle_action("accept")
+            self.assertFalse(other.pending_report, SETTINGS_ROWS[row])
+
+        # Writing the report also works in --demo.
+        demo = make_state(sync_enabled=False)
+        demo.set_tab(SETTINGS_TAB)
+        for _ in range(len(SETTINGS_ROWS) - 1):
+            demo.handle_action("down")
+        demo.handle_action("accept")
+        self.assertTrue(demo.pending_report)
+
     def test_save_keeps_overridden_fields_that_were_not_changed(self):
         loaded = Settings(language="fr", theme="matrix", sync_on_start=True)
         state = make_state(
@@ -246,13 +284,24 @@ class SettingsStateTests(unittest.TestCase):
 class ListActionTests(unittest.TestCase):
     def test_tab_layout(self):
         self.assertEqual(
-            TABS, ("overview", "systems", "storage", "scraping", "health", "settings")
+            TABS,
+            (
+                "overview",
+                "systems",
+                "storage",
+                "scraping",
+                "health",
+                "profile",
+                "settings",
+            ),
         )
         self.assertEqual(SETTINGS_TAB, len(TABS) - 1)
         self.assertEqual(
             (TAB_OVERVIEW, TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH),
             (0, 1, 2, 3, 4),
         )
+        self.assertEqual(TAB_PROFILE, 5)
+        self.assertEqual(SETTINGS_TAB, 6)
         self.assertEqual(
             LIST_TABS, (TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH)
         )
@@ -309,7 +358,13 @@ class ListActionTests(unittest.TestCase):
 
     def test_filter_action_is_ignored_on_the_other_tabs(self):
         state = DashboardState(sample_snapshot())
-        for tab in (TAB_OVERVIEW, TAB_STORAGE, TAB_HEALTH, SETTINGS_TAB):
+        for tab in (
+            TAB_OVERVIEW,
+            TAB_STORAGE,
+            TAB_HEALTH,
+            TAB_PROFILE,
+            SETTINGS_TAB,
+        ):
             state.set_tab(tab)
             state.handle_action("filter")
             self.assertIsNone(state.ext_filter, tab)
@@ -350,7 +405,7 @@ class ListActionTests(unittest.TestCase):
 
     def test_page_actions_are_ignored_outside_the_list_tabs(self):
         state = DashboardState(sample_snapshot())
-        for tab in (TAB_OVERVIEW, SETTINGS_TAB):
+        for tab in (TAB_OVERVIEW, TAB_PROFILE, SETTINGS_TAB):
             state.set_tab(tab)
             state.handle_action("page_down")
             state.handle_action("page_up")
@@ -408,7 +463,14 @@ class HealthRowsTests(unittest.TestCase):
 
     def test_selected_finding_is_none_outside_health_and_when_empty(self):
         state = DashboardState(sample_snapshot())
-        for tab in (TAB_OVERVIEW, TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, SETTINGS_TAB):
+        for tab in (
+            TAB_OVERVIEW,
+            TAB_SYSTEMS,
+            TAB_STORAGE,
+            TAB_SCRAPING,
+            TAB_PROFILE,
+            SETTINGS_TAB,
+        ):
             state.set_tab(tab)
             self.assertEqual(state.current_findings(), [])
             self.assertIsNone(state.selected_finding())

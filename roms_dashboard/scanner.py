@@ -10,13 +10,14 @@ Sources:
 from __future__ import annotations
 
 import os
+import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Callable
 
-from .model import SCHEMA_VERSION, Snapshot, SystemStats
+from .model import SCHEMA_VERSION, PlayedGame, Snapshot, SystemStats
 
 DEFAULT_ROMS_ROOT = "/userdata/roms"
 DEFAULT_ES_SYSTEMS = "/usr/share/emulationstation/es_systems.cfg"
@@ -34,6 +35,23 @@ EXCLUDED_NAMES = {
     "music",
     "screenshots",
 }
+
+# Caps for the lists kept in a snapshot, so a large library stays a small cache.
+MAX_NAMES_PER_LIST = 200
+MAX_DUPLICATE_GROUPS = 200
+MAX_GROUP_NAMES = 8
+MAX_MOST_PLAYED = 10
+
+
+def _safe_text(value: str) -> str:
+    """Make a str safe to store in the snapshot and to print.
+
+    On Linux a file name can hold bytes that are not valid UTF-8; Python
+    decodes them with surrogate escapes, so the str carries lone surrogates
+    that neither a UTF-8 writer (cache, report) nor a terminal accepts.
+    Every undecodable byte becomes "?"; valid text comes back unchanged.
+    """
+    return value.encode("utf-8", "replace").decode("utf-8")
 
 
 @dataclass
@@ -135,15 +153,77 @@ def _normalize_gamelist_path(raw: str, system_dir: str) -> str:
     return value.replace(os.sep, "/")
 
 
-def _parse_gamelist(gamelist: str, system_dir: str) -> tuple[int, dict[str, dict[str, bool]], str | None]:
+@dataclass
+class GamelistEntry:
+    """One <game> node of a gamelist.xml."""
+
+    top: str = ""
+    name: str = ""
+    image: bool = False
+    desc: bool = False
+    genres: tuple[str, ...] = ()
+    year: int = 0
+    playcount: int = 0
+    gametime: int = 0
+    lastplayed: str = ""
+    favorite: bool = False
+
+
+_YEAR = re.compile(r"([0-9]{4})")
+_LASTPLAYED = re.compile(r"([0-9]{8})")
+_GENRE_SEPARATOR = re.compile(r"[/,]")
+
+
+def _int_field(text: str) -> int:
+    """A whole number made of digits only; anything else counts as 0."""
+    value = (text or "").strip()
+    if not value.isascii() or not value.isdigit():
+        return 0
+    return int(value)
+
+
+def _year_field(text: str) -> int:
+    """The year of a release date: "19940115T000000" and "1994" both give 1994."""
+    match = _YEAR.match((text or "").strip())
+    if not match:
+        return 0
+    year = int(match.group(1))
+    return year if 1900 <= year <= 2100 else 0
+
+
+def _lastplayed_field(text: str) -> str:
+    """The date of a Batocera timestamp ("20240115T103000") as "YYYY-MM-DD"."""
+    match = _LASTPLAYED.match((text or "").strip())
+    if not match:
+        return ""
+    digits = match.group(1)
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+
+
+def _genre_field(text: str) -> tuple[str, ...]:
+    """The genres of one <genre> node: "Action / Adventure" -> ("Action", "Adventure")."""
+    collapsed = " ".join((text or "").split())
+    return tuple(
+        part.strip() for part in _GENRE_SEPARATOR.split(collapsed) if part.strip()
+    )
+
+
+def _parse_gamelist(
+    gamelist: str, system_dir: str
+) -> tuple[int, list[GamelistEntry], str | None]:
+    """One record per usable <game> node, in document order.
+
+    Every <game> node is counted; a node whose <path> cannot be normalized has
+    no top-level name and is skipped.
+    """
     entries = 0
-    info: dict[str, dict[str, bool]] = {}
+    records: list[GamelistEntry] = []
     if not os.path.isfile(gamelist):
-        return entries, info, None
+        return entries, records, None
     try:
         tree = ET.parse(gamelist)
     except (OSError, ET.ParseError) as exc:
-        return entries, info, str(exc)
+        return entries, records, str(exc)
     root = tree.getroot()
     for game in root.findall("game"):
         entries += 1
@@ -151,12 +231,23 @@ def _parse_gamelist(gamelist: str, system_dir: str) -> tuple[int, dict[str, dict
         if not rel:
             continue
         top = rel.split("/", 1)[0]
-        item = info.setdefault(top, {"image": False, "desc": False})
-        if (game.findtext("image") or "").strip():
-            item["image"] = True
-        if (game.findtext("desc") or "").strip():
-            item["desc"] = True
-    return entries, info, None
+        name = (game.findtext("name") or "").strip()
+        records.append(
+            GamelistEntry(
+                top=top,
+                name=name or os.path.splitext(top)[0],
+                image=bool((game.findtext("image") or "").strip()),
+                desc=bool((game.findtext("desc") or "").strip()),
+                genres=_genre_field(game.findtext("genre") or ""),
+                year=_year_field(game.findtext("releasedate") or ""),
+                playcount=_int_field(game.findtext("playcount") or ""),
+                gametime=_int_field(game.findtext("gametime") or ""),
+                lastplayed=_lastplayed_field(game.findtext("lastplayed") or ""),
+                favorite=(game.findtext("favorite") or "").strip().lower()
+                in ("true", "1", "yes"),
+            )
+        )
+    return entries, records, None
 
 
 def _scan_system(
@@ -166,12 +257,13 @@ def _scan_system(
     warnings: list[str],
 ) -> SystemStats:
     stats = SystemStats(
-        name=system_name,
-        display_name=definition.fullname if definition else system_name,
+        name=_safe_text(system_name),
+        display_name=_safe_text(definition.fullname if definition else system_name),
         known=definition is not None,
     )
     valid_exts = set(definition.extensions) if definition else set()
-    disk_names: set[str] = set()
+    # Disk entry name -> (is a folder, size in bytes).
+    disk_entries: dict[str, tuple[bool, int]] = {}
 
     try:
         entries = sorted(os.scandir(system_dir), key=lambda e: e.name)
@@ -202,33 +294,151 @@ def _scan_system(
                 size = entry.stat().st_size
             except OSError:
                 continue
-        disk_names.add(entry.name)
+        disk_entries[entry.name] = (is_dir, size)
         stats.games += 1
         stats.size_bytes += size
-        stats.extensions[ext] = stats.extensions.get(ext, 0) + 1
-        stats.ext_sizes[ext] = stats.ext_sizes.get(ext, 0) + size
+        safe_ext = _safe_text(ext)
+        stats.extensions[safe_ext] = stats.extensions.get(safe_ext, 0) + 1
+        stats.ext_sizes[safe_ext] = stats.ext_sizes.get(safe_ext, 0) + size
 
     gamelist = os.path.join(system_dir, "gamelist.xml")
-    gl_entries, gl_info, gl_error = _parse_gamelist(gamelist, system_dir)
+    gl_entries, gl_records, gl_error = _parse_gamelist(gamelist, system_dir)
     if gl_error:
         warnings.append(f"{system_name}: unreadable gamelist.xml ({gl_error})")
     stats.gamelist_entries = gl_entries
 
+    # A disk entry can be the target of several gamelist entries (a folder
+    # holding several games). Per-ROM data uses the first entry in document
+    # order; coverage is true when any entry of the disk name has the field.
+    first: dict[str, GamelistEntry] = {}
+    coverage: dict[str, list[bool]] = {}
+    for record in gl_records:
+        first.setdefault(record.top, record)
+        flags = coverage.setdefault(record.top, [False, False])
+        flags[0] = flags[0] or record.image
+        flags[1] = flags[1] or record.desc
+
+    unlisted: list[str] = []
+    missing_image: list[str] = []
+    missing_desc: list[str] = []
+    played_games: list[PlayedGame] = []
     listed = 0
-    for name in disk_names:
-        item = gl_info.get(name)
-        if item is None:
+    for name in sorted(disk_entries):
+        record = first.get(name)
+        if record is None:
+            # No gamelist entry means no image and no description either, so
+            # the ROM is counted by missing_image/missing_desc and named here.
+            unlisted.append(name)
+            missing_image.append(name)
+            missing_desc.append(name)
             continue
         listed += 1
-        if item["image"]:
+        has_image, has_desc = coverage[name]
+        if has_image:
             stats.with_image += 1
-        if item["desc"]:
+        else:
+            missing_image.append(name)
+        if has_desc:
             stats.with_desc += 1
+        else:
+            missing_desc.append(name)
+        if record.genres:
+            stats.with_genre += 1
+            # One ROM counts once per genre, whatever the node repeats.
+            for genre in dict.fromkeys(record.genres):
+                stats.genres[genre] = stats.genres.get(genre, 0) + 1
+        if record.year:
+            stats.with_year += 1
+            year = str(record.year)
+            stats.years[year] = stats.years.get(year, 0) + 1
+        if record.playcount > 0:
+            stats.played += 1
+        stats.play_seconds += record.gametime
+        if record.favorite:
+            stats.favorites += 1
+        if record.gametime > 0 or record.playcount > 0:
+            played_games.append(
+                PlayedGame(
+                    name=record.name,
+                    playcount=record.playcount,
+                    gametime=record.gametime,
+                    lastplayed=record.lastplayed,
+                )
+            )
+
     stats.unlisted = stats.games - listed
     stats.missing_image = stats.games - stats.with_image
     stats.missing_desc = stats.games - stats.with_desc
-    stats.ghost = sum(1 for name in gl_info if name not in disk_names)
+    stats.ghost = sum(1 for top in coverage if top not in disk_entries)
+    # Matching above uses the raw disk names; only what is stored is made safe.
+    stats.unlisted_names = [
+        _safe_text(name) for name in unlisted[:MAX_NAMES_PER_LIST]
+    ]
+    stats.missing_image_names = [
+        _safe_text(name) for name in missing_image[:MAX_NAMES_PER_LIST]
+    ]
+    stats.missing_desc_names = [
+        _safe_text(name) for name in missing_desc[:MAX_NAMES_PER_LIST]
+    ]
+    stats.ghost_names = sorted(top for top in coverage if top not in disk_entries)[
+        :MAX_NAMES_PER_LIST
+    ]
+    played_games.sort(key=lambda game: (-game.gametime, -game.playcount, game.name))
+    stats.most_played = played_games[:MAX_MOST_PLAYED]
+    _add_duplicates(stats, disk_entries)
     return stats
+
+
+_TAG_GROUP = re.compile(r"\(([^)]*)\)|\[([^\]]*)\]")
+_DISC_GROUP = re.compile(r"^(?:disc|disk)\s*\d+$", re.IGNORECASE)
+
+
+def _keep_disc_group(match: re.Match) -> str:
+    """Keep a "(Disc 2)" or "[Disk 1]" group; drop every other tag."""
+    content = match.group(1) if match.group(1) is not None else match.group(2)
+    return match.group(0) if _DISC_GROUP.match(content) else ""
+
+
+def _duplicate_key(name: str, is_dir: bool) -> str:
+    """The title a disk entry is known by; "" when nothing usable is left.
+
+    Files lose their extension, folders keep their whole name. Tag groups are
+    removed, then case, spaces and punctuation are ignored.
+    """
+    base = name if is_dir else os.path.splitext(name)[0]
+    untagged = _TAG_GROUP.sub(_keep_disc_group, base)
+    return "".join(ch for ch in untagged.casefold() if ch.isalnum())
+
+
+def _add_duplicates(
+    stats: SystemStats, disk_entries: dict[str, tuple[bool, int]]
+) -> None:
+    """Fill the duplicate counters and the stored groups of a system."""
+    groups: dict[str, list[tuple[str, int]]] = {}
+    for name, (is_dir, size) in disk_entries.items():
+        key = _duplicate_key(name, is_dir)
+        if key:
+            groups.setdefault(key, []).append((name, size))
+    ranked: list[tuple[int, str, list[tuple[str, int]]]] = []
+    for key, members in groups.items():
+        if len(members) < 2:
+            continue
+        redundant_bytes = sum(size for _, size in members) - max(
+            size for _, size in members
+        )
+        stats.duplicate_files += len(members) - 1
+        stats.duplicate_bytes += redundant_bytes
+        ranked.append((redundant_bytes, key, members))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    stats.duplicate_groups = [
+        [
+            _safe_text(name)
+            for name, _ in sorted(members, key=lambda member: (-member[1], member[0]))[
+                :MAX_GROUP_NAMES
+            ]
+        ]
+        for _, _, members in ranked[:MAX_DUPLICATE_GROUPS]
+    ]
 
 
 def _storage(userdata: str) -> tuple[int, int]:
@@ -292,10 +502,10 @@ def scan(
     return Snapshot(
         version=SCHEMA_VERSION,
         generated_at=time.time(),
-        root=roms_root,
+        root=_safe_text(roms_root),
         systems=systems,
         storage_total=storage_total,
         storage_free=storage_free,
-        warnings=warnings,
+        warnings=[_safe_text(text) for text in warnings],
         scan_seconds=round(time.monotonic() - started, 3),
     )

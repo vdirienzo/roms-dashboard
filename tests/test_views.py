@@ -12,7 +12,7 @@ from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import DashboardState
 from roms_dashboard.ui.theme import THEMES
-from roms_dashboard.ui import health_view, settings_view, views
+from roms_dashboard.ui import health_view, profile_view, settings_view, views
 from roms_dashboard.ui import state as state_mod
 
 ALLOWED_LITERALS = {
@@ -72,6 +72,9 @@ ALLOWED_LITERALS = {
     "red",
     "violet",
     "magenta",
+    "lime",
+    # The separator of the example names of a finding (health_view).
+    ", ",
     # Tab identifiers: the keys of views.RENDERERS, which are looked up by
     # name (state.TABS) and never drawn.
     "overview",
@@ -79,10 +82,12 @@ ALLOWED_LITERALS = {
     "storage",
     "scraping",
     "health",
+    "profile",
     "settings",
     # Finding keys and units (aggregate.Finding): compared, never drawn.
     "warnings",
     "low_space",
+    "duplicates",
     "count",
     "pct",
     # Row identifiers of settings_view: they come from SETTINGS_ROWS and are
@@ -90,6 +95,10 @@ ALLOWED_LITERALS = {
     "sync_on_start",
     "force_sync",
     "language",
+    "export_report",
+    # The values of state.report_status (settings_view): compared, never drawn.
+    "done",
+    "error",
 }
 
 
@@ -324,6 +333,7 @@ class ViewsTests(unittest.TestCase):
             hints["scraping"], "L1/R1 View   Up/Down Move   Y Filter   Start/Select Exit"
         )
         self.assertEqual(hints["health"], "L1/R1 View   Up/Down Move   Start/Select Exit")
+        self.assertEqual(hints["profile"], "L1/R1 View   Start/Select Exit")
         # The settings tab is the last one; it shows four hints and no Exit.
         self.assertEqual(state_mod.TABS[-1], "settings")
         self.assertEqual(
@@ -378,7 +388,7 @@ class ViewsTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_views_have_no_untranslated_literals(self):
-        for module in (views, settings_view, health_view):
+        for module in (views, settings_view, health_view, profile_view):
             source = Path(module.__file__).read_text(encoding="utf-8")
             self.assertEqual(string_literals(source), [], module.__name__)
 
@@ -388,7 +398,7 @@ class ViewsTests(unittest.TestCase):
         A tuple that is the operand of a comparison (tab in (1, 2, 3)) is not
         a color, so those are skipped.
         """
-        for module in (views, settings_view, health_view):
+        for module in (views, settings_view, health_view, profile_view):
             tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
             compared = set()
             for node in ast.walk(tree):

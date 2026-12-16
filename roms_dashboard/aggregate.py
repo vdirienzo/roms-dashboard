@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .model import Snapshot, SystemStats
+from .model import PlayedGame, Snapshot, SystemStats
 
 SCRAPE_FILTERS = ("all", "complete", "missing_image", "missing_desc", "unlisted")
 SORT_KEYS = ("games", "size", "name", "coverage")
@@ -164,6 +164,8 @@ LOW_SPACE_PCT = 90.0
 MAX_WARNING_LINES = 50
 MAX_TOP_ITEMS = 8
 MAX_UNCONFIGURED_ITEMS = 12
+MAX_SAMPLE_NAMES = 3
+MAX_PROFILE_MOST_PLAYED = 10
 
 
 @dataclass
@@ -198,15 +200,30 @@ class Finding:
     items: list[tuple[str, int]] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     samples: list[tuple[str, int, list[str]]] = field(default_factory=list)
+    bytes: int = 0
 
 
-def _top_systems(
-    systems: list[SystemStats], attribute: str, limit: int
-) -> list[tuple[str, int]]:
-    """The systems behind a finding: largest value first, ties by folder name."""
+def contributing_systems(
+    systems: list[SystemStats], attribute: str
+) -> list[SystemStats]:
+    """Every system behind a finding: largest value first, ties by folder name."""
     contributing = [s for s in systems if getattr(s, attribute) > 0]
     contributing.sort(key=lambda s: (-getattr(s, attribute), s.name))
-    return [(s.display_name, getattr(s, attribute)) for s in contributing[:limit]]
+    return contributing
+
+
+def unconfigured_systems(systems: list[SystemStats]) -> list[SystemStats]:
+    """Every folder that is not a configured system and holds games."""
+    return sorted(
+        (s for s in systems if not s.known and s.games > 0),
+        key=lambda s: (-s.games, s.name),
+    )
+
+
+def _render_group(group: list[str]) -> str:
+    """A duplicate group on one line: its first names, then an ellipsis."""
+    text = " + ".join(group[:MAX_SAMPLE_NAMES])
+    return text + "…" if len(group) > MAX_SAMPLE_NAMES else text
 
 
 def findings(snapshot: Snapshot) -> list[Finding]:
@@ -226,25 +243,56 @@ def findings(snapshot: Snapshot) -> list[Finding]:
         result.append(
             Finding(key="low_space", count=round(t.storage_used_pct), unit="pct")
         )
-    for key, total, attribute in (
-        ("unlisted", t.unlisted, "unlisted"),
-        ("ghosts", t.ghost, "ghost"),
-        ("missing_image", t.missing_image, "missing_image"),
-        ("missing_desc", t.missing_desc, "missing_desc"),
+    for key, total, attribute, names_attribute in (
+        ("unlisted", t.unlisted, "unlisted", "unlisted_names"),
+        ("ghosts", t.ghost, "ghost", "ghost_names"),
+        ("missing_image", t.missing_image, "missing_image", "missing_image_names"),
+        ("missing_desc", t.missing_desc, "missing_desc", "missing_desc_names"),
     ):
         if total > 0:
+            systems = contributing_systems(snapshot.systems, attribute)[:MAX_TOP_ITEMS]
             result.append(
                 Finding(
                     key=key,
                     count=total,
-                    items=_top_systems(snapshot.systems, attribute, MAX_TOP_ITEMS),
+                    items=[(s.display_name, getattr(s, attribute)) for s in systems],
+                    samples=[
+                        (
+                            s.display_name,
+                            getattr(s, attribute),
+                            list(getattr(s, names_attribute)[:MAX_SAMPLE_NAMES]),
+                        )
+                        for s in systems
+                    ],
                 )
             )
 
-    unconfigured = sorted(
-        (s for s in snapshot.systems if not s.known),
-        key=lambda s: (-s.games, s.name),
-    )
+    duplicate_files = sum(s.duplicate_files for s in snapshot.systems)
+    if duplicate_files > 0:
+        systems = contributing_systems(snapshot.systems, "duplicate_files")[
+            :MAX_TOP_ITEMS
+        ]
+        result.append(
+            Finding(
+                key="duplicates",
+                count=duplicate_files,
+                bytes=sum(s.duplicate_bytes for s in snapshot.systems),
+                items=[(s.display_name, s.duplicate_files) for s in systems],
+                samples=[
+                    (
+                        s.display_name,
+                        s.duplicate_files,
+                        [
+                            _render_group(group)
+                            for group in s.duplicate_groups[:MAX_SAMPLE_NAMES]
+                        ],
+                    )
+                    for s in systems
+                ],
+            )
+        )
+
+    unconfigured = unconfigured_systems(snapshot.systems)
     if unconfigured:
         result.append(
             Finding(
@@ -257,3 +305,51 @@ def findings(snapshot: Snapshot) -> list[Finding]:
             )
         )
     return result
+
+
+@dataclass
+class Profile:
+    games: int
+    with_genre: int
+    with_year: int
+    year_min: int          # 0 when with_year == 0
+    year_max: int
+    played: int
+    play_seconds: int
+    favorites: int
+    genres: list[tuple[str, int]]            # every genre, count desc then name asc
+    decades: list[tuple[str, int]]           # "1990s" -> count, chronological
+    most_played: list[tuple[str, PlayedGame]]  # (system display name, game), top 10
+
+
+def profile(snapshot: Snapshot) -> Profile:
+    """The genre, decade and play profile of a whole library."""
+    systems = snapshot.systems
+    genres: dict[str, int] = defaultdict(int)
+    years: dict[int, int] = defaultdict(int)
+    played: list[tuple[str, PlayedGame]] = []
+    for system in systems:
+        for genre, count in system.genres.items():
+            genres[genre] += count
+        for year, count in system.years.items():
+            years[int(year)] += count
+        played.extend((system.display_name, game) for game in system.most_played)
+    decades: dict[int, int] = defaultdict(int)
+    for year, count in years.items():
+        decades[year // 10 * 10] += count
+    played.sort(
+        key=lambda item: (-item[1].gametime, -item[1].playcount, item[1].name)
+    )
+    return Profile(
+        games=sum(s.games for s in systems),
+        with_genre=sum(s.with_genre for s in systems),
+        with_year=sum(s.with_year for s in systems),
+        year_min=min(years) if years else 0,
+        year_max=max(years) if years else 0,
+        played=sum(s.played for s in systems),
+        play_seconds=sum(s.play_seconds for s in systems),
+        favorites=sum(s.favorites for s in systems),
+        genres=sorted(genres.items(), key=lambda kv: (-kv[1], kv[0])),
+        decades=[(f"{decade}s", decades[decade]) for decade in sorted(decades)],
+        most_played=played[:MAX_PROFILE_MOST_PLAYED],
+    )

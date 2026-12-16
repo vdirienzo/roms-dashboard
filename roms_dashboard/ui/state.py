@@ -16,18 +16,33 @@ ANIM_STAGGER_MS = 32
 ANIM_TOTAL_MS = 900
 
 # Tab identifiers; the visible titles come from the catalog (tab.<id>).
-TABS = ("overview", "systems", "storage", "scraping", "health", "settings")
+TABS = (
+    "overview",
+    "systems",
+    "storage",
+    "scraping",
+    "health",
+    "profile",
+    "settings",
+)
 SETTINGS_TAB = TABS.index("settings")
 TAB_OVERVIEW = TABS.index("overview")
 TAB_SYSTEMS = TABS.index("systems")
 TAB_STORAGE = TABS.index("storage")
 TAB_SCRAPING = TABS.index("scraping")
 TAB_HEALTH = TABS.index("health")
+TAB_PROFILE = TABS.index("profile")
 # Tabs with a selectable list, and the rows each list shows on one screen.
 LIST_TABS = (TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH)
 PAGE_STEPS = {TAB_SYSTEMS: 12, TAB_STORAGE: 9, TAB_SCRAPING: 9, TAB_HEALTH: 12}
 # Rows of the settings window, top to bottom.
-SETTINGS_ROWS = ("sync_on_start", "force_sync", "language", "theme")
+SETTINGS_ROWS = (
+    "sync_on_start",
+    "force_sync",
+    "language",
+    "theme",
+    "export_report",
+)
 
 SORT_KEYS = aggregate.SORT_KEYS
 SCRAPE_FILTERS = aggregate.SCRAPE_FILTERS
@@ -72,6 +87,11 @@ class DashboardState:
         self.settings_row = 0
         self.pending_sync = False
         self.settings_error = ""
+        # Text report: asked for in the settings window, written by the app.
+        self.pending_report = False
+        self.report_status = ""  # "" | "done" | "error"
+        self.report_path = ""
+        self.report_error = ""
 
     # ----- theme, language and saving -----
 
@@ -290,7 +310,7 @@ class DashboardState:
             self._cycle(LANGUAGES, "language", delta)
         elif row == "theme":
             self._cycle(THEME_NAMES, "theme", delta)
-        # "force_sync": left and right do nothing.
+        # "force_sync" and "export_report": left and right do nothing.
 
     def _accept_row(self, row: str) -> None:
         if row == "sync_on_start":
@@ -298,5 +318,8 @@ class DashboardState:
         elif row == "force_sync":
             if self.sync_enabled and not self.scanning:
                 self.pending_sync = True
+        elif row == "export_report":
+            # Writing the report also works in --demo.
+            self.pending_report = True
         else:
             self._change_row(row, 1)

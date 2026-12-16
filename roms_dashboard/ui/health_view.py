@@ -15,6 +15,7 @@ FINDING_COLORS = {
     "finding.ghosts": "magenta",
     "finding.missing_image": "cyan",
     "finding.missing_desc": "cyan",
+    "finding.duplicates": "lime",
     "finding.unconfigured": "muted",
 }
 
@@ -33,6 +34,13 @@ DETAIL_PAD = 10
 WARNING_LINE_H = 12
 ITEM_H = 20
 MAX_ITEMS = 12
+# A system with example names takes a row plus one line of names.
+SAMPLE_H = 11
+BLOCK_H = ITEM_H + SAMPLE_H
+# The duplicates finding adds a line under its count; the heading and the
+# blocks of the detail panel move down by the height of that line.
+RECOVERABLE_Y = COUNT_Y + 18
+RECOVERABLE_H = 12
 
 
 def _count_text(finding: aggregate.Finding, lang: str) -> str:
@@ -40,6 +48,26 @@ def _count_text(finding: aggregate.Finding, lang: str) -> str:
     if finding.unit == "pct":
         return format_pct(finding.count, lang)
     return format_int(finding.count, lang)
+
+
+def _item_row(
+    canvas: Canvas, t, ix: int, iw: int, ry: int, name: str, count: int, lang: str
+) -> None:
+    """One system of a finding: its name on the left, its count on the right."""
+    # views imports this module at import time, so its helpers are only
+    # reachable from inside the function.
+    from . import views
+
+    count_text = format_int(count, lang)
+    count_w = canvas.text_width(count_text, "small")
+    canvas.draw_text(
+        ix,
+        ry + 3,
+        views.fit_text(canvas, name, "small", iw - count_w - 8),
+        t.row_text,
+        "small",
+    )
+    views._right_text(canvas, ix + iw, ry + 3, count_text, t.muted, "small")
 
 
 def render_health(canvas: Canvas, state: DashboardState, now: float) -> None:
@@ -89,7 +117,7 @@ def render_health(canvas: Canvas, state: DashboardState, now: float) -> None:
                 canvas.draw_triangle(x + 17, ry + ROW_H // 2, 5, "right", t.cyan)
             elif row_idx > 0:
                 canvas.hline(x + 18, ry - 1, LEFT_W - 34, t.border)
-            color = getattr(t, FINDING_COLORS[f"finding.{finding.key}"])
+            color = getattr(t, FINDING_COLORS.get(f"finding.{finding.key}", "muted"))
             canvas.fill_rect(x + 26, ry + 8, 6, 6, color)
             label = views.fit_text(
                 canvas, state.tr(f"finding.{finding.key}"), "normal", LABEL_W
@@ -123,7 +151,7 @@ def render_health(canvas: Canvas, state: DashboardState, now: float) -> None:
         return
     ix = right_x + 12
     iw = right_w - 24
-    color = getattr(t, FINDING_COLORS[f"finding.{finding.key}"])
+    color = getattr(t, FINDING_COLORS.get(f"finding.{finding.key}", "muted"))
     canvas.draw_text(
         ix,
         y + TITLE_Y,
@@ -158,16 +186,34 @@ def render_health(canvas: Canvas, state: DashboardState, now: float) -> None:
             "small",
         )
     else:
-        canvas.draw_text(ix, detail_y, state.tr("health.top"), t.text, "bold")
-        for idx, (name, count) in enumerate(finding.items[:MAX_ITEMS]):
-            ry = detail_y + ITEM_H + idx * ITEM_H
-            count_text = format_int(count, lang)
-            count_w = canvas.text_width(count_text, "small")
+        if finding.key == "duplicates":
             canvas.draw_text(
                 ix,
-                ry + 3,
-                views.fit_text(canvas, name, "small", iw - count_w - 8),
-                t.row_text,
+                y + RECOVERABLE_Y,
+                state.tr("health.recoverable", size=format_size(finding.bytes, lang)),
+                t.muted,
                 "small",
             )
-            views._right_text(canvas, ix + iw, ry + 3, count_text, t.muted, "small")
+            detail_y += RECOVERABLE_H
+        canvas.draw_text(ix, detail_y, state.tr("health.top"), t.text, "bold")
+        bottom = y + h
+        if finding.samples:
+            # A block per system: its row, then the names behind its count.
+            for (name, count), (_, _, names) in zip(finding.items, finding.samples):
+                ry = detail_y + ITEM_H
+                if ry + BLOCK_H > bottom:
+                    break
+                _item_row(canvas, t, ix, iw, ry, name, count, lang)
+                if names:
+                    canvas.draw_text(
+                        ix,
+                        ry + ITEM_H,
+                        views.fit_text(canvas, ", ".join(names), "small", iw),
+                        t.faint,
+                        "small",
+                    )
+                detail_y += BLOCK_H
+        else:
+            for name, count in finding.items[:MAX_ITEMS]:
+                _item_row(canvas, t, ix, iw, detail_y + ITEM_H, name, count, lang)
+                detail_y += ITEM_H

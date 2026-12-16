@@ -20,6 +20,7 @@ from .format import (
     format_size,
 )
 from .health_view import render_health
+from .profile_view import render_profile
 from .state import DashboardState
 from .settings_view import render_settings
 from .theme import Theme, mix
@@ -456,7 +457,7 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
 def tab_widths(canvas: Canvas, state: DashboardState) -> list[int]:
     """Width of every tab: each title gets its own width plus a share of the rest.
 
-    The six titles do not fit at equal width, so a tab is as wide as its
+    The seven titles do not fit at equal width, so a tab is as wide as its
     title in bold plus 16 px (at least 56 px); what the strip has left is
     shared equally, the remainder going one pixel at a time to the first
     tabs, so the widths add up to WIDTH.
@@ -1503,6 +1504,7 @@ RENDERERS: dict[str, Callable[[Canvas, DashboardState, float], None]] = {
     "storage": _render_storage,
     "scraping": _render_scrape,
     "health": render_health,
+    "profile": render_profile,
     "settings": render_settings,
 }
 
@@ -1532,6 +1534,8 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.settings.sync_on_start,
         state.settings_row,
         state.settings_error,
+        state.report_status,
+        state.report_path,
         state.sync_enabled,
     )
 

@@ -8,6 +8,7 @@ from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.format import (
     format_int,
     format_pct,
+    format_playtime,
     format_seconds,
     format_signed_int,
     format_signed_pct,
@@ -177,6 +178,37 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(format_signed_pct(0), "0%")
         self.assertEqual(format_signed_pct(0, "de"), "0%")
 
+    def test_format_signed_pct_that_rounds_to_zero(self):
+        # A delta too small to show has no sign at all, never "-0.0%".
+        self.assertEqual(format_signed_pct(-0.04), "0%")
+        self.assertEqual(format_signed_pct(-0.04, "es"), "0%")
+        self.assertEqual(format_signed_pct(0.04, "fr"), "0%")
+        self.assertEqual(format_signed_pct(-0.001, "de"), "0%")
+        self.assertEqual(format_signed_pct(-0.4), "-0.4%")
+        self.assertEqual(format_signed_pct(0.4, "es"), "+0,4%")
+
+    def test_format_playtime(self):
+        self.assertEqual(format_playtime(0), "0 s")
+        self.assertEqual(format_playtime(59), "59 s")
+        self.assertEqual(format_playtime(60), "1 min")
+        self.assertEqual(format_playtime(3599), "59 min")
+        self.assertEqual(format_playtime(3600), "1 h 00 min")
+        self.assertEqual(format_playtime(3 * 3600 + 5 * 60), "3 h 05 min")
+        self.assertEqual(format_playtime(1234 * 3600), "1,234 h 00 min")
+        # Never negative, and a float is cut down to whole seconds.
+        self.assertEqual(format_playtime(-90), "0 s")
+        self.assertEqual(format_playtime(59.9), "59 s")
+
+    def test_format_playtime_per_language(self):
+        self.assertEqual(format_playtime(1234 * 3600, "es"), "1.234 h 00 min")
+        self.assertEqual(format_playtime(1234 * 3600, "it"), "1.234 h 00 min")
+        self.assertEqual(format_playtime(1234 * 3600, "de"), "1.234 h 00 min")
+        self.assertEqual(format_playtime(1234 * 3600, "fr"), "1\u202f234 h 00 min")
+        self.assertEqual(format_playtime(1234 * 3600, "pt"), "1,234 h 00 min")
+        # Seconds and minutes are below sixty: no separator.
+        self.assertEqual(format_playtime(59, "es"), "59 s")
+        self.assertEqual(format_playtime(59 * 60, "es"), "59 min")
+
 
 def sample_snapshot():
     return Snapshot(
@@ -241,7 +273,16 @@ class StateTests(unittest.TestCase):
 
     def test_tab_navigation_wraps(self):
         self.assertEqual(
-            TABS, ("overview", "systems", "storage", "scraping", "health", "settings")
+            TABS,
+            (
+                "overview",
+                "systems",
+                "storage",
+                "scraping",
+                "health",
+                "profile",
+                "settings",
+            ),
         )
         self.assertEqual(self.state.tab, 0)
         self.state.handle_action("right")

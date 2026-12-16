@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Callable
 
-from . import aggregate, scanner
+from . import aggregate, report, scanner
 from .model import Snapshot, load_snapshot, save_snapshot
 from .settings import save_settings
 from .ui import views
@@ -93,7 +93,7 @@ class DashboardApp:
             return
         try:
             save_snapshot(self.cache_path, snapshot)
-        except OSError:
+        except (OSError, ValueError):
             pass
 
     def _save_settings(self) -> None:
@@ -108,6 +108,23 @@ class DashboardApp:
             return
         self.state.mark_settings_saved(pending)
         self._log(f"settings saved path={self.settings_path}")
+
+    def _export_report(self) -> None:
+        """Write the text report next to the settings file, or to its default path."""
+        if self.settings_path:
+            path = os.path.join(os.path.dirname(self.settings_path), "report.txt")
+        else:
+            path = report.default_report_path()
+        try:
+            report.write_report(path, self.state.snapshot, self.state.settings.language)
+        except (OSError, ValueError) as exc:
+            self.state.report_status = "error"
+            self.state.report_error = str(exc)
+            self._log(f"report export failed: {exc}")
+            return
+        self.state.report_status = "done"
+        self.state.report_path = path
+        self.state.report_error = ""
 
     def _start_scan(self) -> None:
         if self.state.scanning or self.scan_factory is None:
@@ -181,11 +198,18 @@ class DashboardApp:
             # Moving inside the current deck updates the detail panel in place;
             # it must not replay the bar-grow animation.
             self.state.anim_started = None
+        if before_tab != SETTINGS_TAB and self.state.tab == SETTINGS_TAB:
+            # Every visit of the settings window starts without an old result.
+            self.state.report_status = ""
+            self.state.report_error = ""
         if before_tab == SETTINGS_TAB and self.state.tab != SETTINGS_TAB:
             self._save_settings()
         if self.state.pending_sync:
             self.state.pending_sync = False
             self._start_scan()
+        if self.state.pending_report:
+            self.state.pending_report = False
+            self._export_report()
         self._log(
             f"action={action} tab={self.state.tab} selected={self.state.selected}"
             f" sort={self.state.sort_key} ext={self.state.ext_filter}"
@@ -193,6 +217,7 @@ class DashboardApp:
             f" lang={self.state.settings.language} theme={self.state.settings.theme}"
             f" row={self.state.settings_row}"
             f" sync_on_start={self.state.settings.sync_on_start}"
+            f" report={self.state.report_status}"
         )
         self.dirty = True
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
+
 from .canvas import Canvas
 from .i18n import LANGUAGE_NAMES
 from .state import SETTINGS_ROWS, DashboardState
 from .theme import THEME_LABELS
 
-ROW_H = 56
+ROW_H = 48
 ROW_TOP = 40
 
 
@@ -32,6 +34,8 @@ def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
         return "action", state.tr("settings.sync_now"), "cyan"
     if row == "language":
         return "choice", LANGUAGE_NAMES[state.settings.language], "text"
+    if row == "export_report":
+        return "action", state.tr("settings.export_now"), "cyan"
     return "choice", THEME_LABELS[state.settings.theme], "text"
 
 
@@ -79,9 +83,24 @@ def render_settings(canvas: Canvas, state: DashboardState, now: float) -> None:
             chip_w = canvas.text_width(text, "small") + 10
             views._chip(canvas, t, right - chip_w, cy - 8, text, color, "small")
 
+    status_y = y + ROW_TOP + len(SETTINGS_ROWS) * ROW_H + 12
     if state.settings_error:
         message = views.fit_text(
             canvas, state.tr("settings.save_error"), "normal", w - 24
         )
-        status_y = y + ROW_TOP + len(SETTINGS_ROWS) * ROW_H + 12
+        canvas.draw_text(x + 12, status_y, message, t.red, "normal")
+    elif state.report_status == "done":
+        message = views.fit_text(
+            canvas,
+            state.tr(
+                "settings.export_done", file=os.path.basename(state.report_path)
+            ),
+            "normal",
+            w - 24,
+        )
+        canvas.draw_text(x + 12, status_y, message, t.green, "normal")
+    elif state.report_status == "error":
+        message = views.fit_text(
+            canvas, state.tr("settings.export_error"), "normal", w - 24
+        )
         canvas.draw_text(x + 12, status_y, message, t.red, "normal")

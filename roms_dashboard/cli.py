@@ -10,6 +10,7 @@ from . import aggregate, scanner
 from .app import DashboardApp, ScanWorker, default_cache_path
 from .demo import build_demo_snapshot
 from .model import Snapshot, load_snapshot, save_snapshot
+from .report import write_report
 from .settings import (
     LANGUAGES,
     THEME_NAMES,
@@ -45,6 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="scan without UI and print the summary (writes cache unless --no-cache)",
     )
     parser.add_argument("--json", action="store_true", help="with --scan-only, print the snapshot as JSON")
+    parser.add_argument(
+        "--report",
+        metavar="FILE",
+        help="with --scan-only, write the text report to FILE",
+    )
     parser.add_argument(
         "--settings",
         metavar="FILE",
@@ -135,7 +141,10 @@ def _print_summary(snapshot: Snapshot) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.report and not args.scan_only:
+        parser.error("--report requires --scan-only")
 
     if args.scan_only or args.preview:
         snapshot = (
@@ -160,12 +169,20 @@ def main(argv: list[str] | None = None) -> int:
         if not args.demo and not args.no_cache:
             try:
                 save_snapshot(args.cache, snapshot)
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 print(f"WARNING: could not save cache: {exc}", file=sys.stderr)
         if args.json:
             print(snapshot.to_json())
         else:
             _print_summary(snapshot)
+        if args.report:
+            try:
+                write_report(args.report, snapshot)
+            except (OSError, ValueError) as exc:
+                print(f"ERROR: could not write the report: {exc}", file=sys.stderr)
+                return 1
+            # With --json stdout must stay pure JSON.
+            print(f"Report: {args.report}", file=sys.stderr if args.json else sys.stdout)
         return 0
 
     loaded, settings_path, overrides = _load_settings(args)

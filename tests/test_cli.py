@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,16 +39,9 @@ class FakeSdlBackend:
 
 
 class SettingsScriptBackend(FakeSdlBackend):
-    # tab 0 -> 1 -> 2 -> 3 -> 4 -> 5 (settings), sync on start OFF, quit
-    script = (
-        "next_view",
-        "next_view",
-        "next_view",
-        "next_view",
-        "next_view",
-        "accept",
-        "quit",
-    )
+    # Walk to the settings tab however many tabs there are, switch sync on
+    # start OFF, quit.
+    script = tuple(["next_view"] * TABS.index("settings")) + ("accept", "quit")
 
 
 class FakeWorker:
@@ -310,6 +304,164 @@ class CliTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertFalse(os.path.exists(settings))
+
+    def test_scan_only_report_writes_the_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, roms, es_cfg = self.make_tree(td)
+            report = os.path.join(td, "report.txt")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(
+                    [
+                        "--scan-only",
+                        "--no-cache",
+                        "--root",
+                        str(roms),
+                        "--es-systems",
+                        str(es_cfg),
+                        "--userdata",
+                        str(root),
+                        "--report",
+                        report,
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn(f"Report: {report}", out.getvalue())
+            with open(report, "r", encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertIn("ROMs Dashboard report", text)
+            self.assertIn("Super Nintendo", text)
+            self.assertTrue(text.endswith("\n"))
+
+    def test_scan_only_report_with_an_undecodable_file_name(self):
+        if sys.getfilesystemencoding().lower() != "utf-8":
+            self.skipTest("file names are not decoded as UTF-8 here")
+        with tempfile.TemporaryDirectory() as td:
+            root, roms, es_cfg = self.make_tree(td)
+            # A Latin-1 byte in the name: not valid UTF-8, so the str that
+            # reaches the snapshot holds a lone surrogate.
+            raw = os.path.join(os.fsencode(roms / "snes"), b"Caf\xe9.sfc")
+            with open(raw, "wb") as fh:
+                fh.write(b"x" * 10)
+            cache = os.path.join(td, "cache.json")
+            report = os.path.join(td, "report.txt")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cli.main(
+                    [
+                        "--scan-only",
+                        "--root",
+                        str(roms),
+                        "--es-systems",
+                        str(es_cfg),
+                        "--userdata",
+                        str(root),
+                        "--cache",
+                        cache,
+                        "--report",
+                        report,
+                    ]
+                )
+            self.assertEqual(rc, 0, err.getvalue())
+            with open(report, "rb") as fh:
+                text = fh.read().decode("utf-8")
+            self.assertIn("Caf?.sfc", text)
+            saved = load_snapshot(cache)
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved.systems[0].games, 2)
+
+    def test_scan_only_with_an_undecodable_root_writes_the_cache(self):
+        if sys.getfilesystemencoding().lower() != "utf-8":
+            self.skipTest("file names are not decoded as UTF-8 here")
+        with tempfile.TemporaryDirectory() as td:
+            root, roms, es_cfg = self.make_tree(td)
+            # The ROMs directory itself holds a Latin-1 byte: not valid UTF-8,
+            # so the str that reaches the snapshot holds a lone surrogate.
+            raw_roms = os.path.join(os.fsencode(root), b"roms\xe9")
+            os.rename(os.fsencode(roms), raw_roms)
+            cache = os.path.join(td, "cache.json")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cli.main(
+                    [
+                        "--scan-only",
+                        "--root",
+                        os.fsdecode(raw_roms),
+                        "--es-systems",
+                        str(es_cfg),
+                        "--userdata",
+                        str(root),
+                        "--cache",
+                        cache,
+                    ]
+                )
+            self.assertEqual(rc, 0, err.getvalue())
+            saved = load_snapshot(cache)
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved.systems[0].name, "snes")
+            self.assertEqual(saved.systems[0].games, 1)
+
+    def test_report_without_scan_only_exits_2(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = os.path.join(td, "report.txt")
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli.main(["--report", report])
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertFalse(os.path.exists(report))
+
+    def test_scan_only_json_report_keeps_stdout_pure_json(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, roms, es_cfg = self.make_tree(td)
+            report = os.path.join(td, "report.txt")
+            out = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cli.main(
+                    [
+                        "--scan-only",
+                        "--no-cache",
+                        "--json",
+                        "--root",
+                        str(roms),
+                        "--es-systems",
+                        str(es_cfg),
+                        "--userdata",
+                        str(root),
+                        "--report",
+                        report,
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            # stdout must stay pure JSON: it has to parse as it is.
+            data = json.loads(out.getvalue())
+            self.assertEqual(data["systems"][0]["name"], "snes")
+            self.assertIn("Report:", err.getvalue())
+            self.assertTrue(os.path.isfile(report))
+
+    def test_demo_scan_only_report(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = os.path.join(td, "report.txt")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["--demo", "--scan-only", "--report", report])
+            self.assertEqual(rc, 0)
+            self.assertIn(f"Report: {report}", out.getvalue())
+            text = Path(report).read_text(encoding="utf-8")
+            self.assertIn("ROMs Dashboard report", text)
+            self.assertIn("MAME", text)
+
+    def test_report_that_cannot_be_written_returns_1(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = os.path.join(td, "report.txt")
+            os.mkdir(report)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                err
+            ):
+                rc = cli.main(["--demo", "--scan-only", "--report", report])
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR: could not write the report:", err.getvalue())
 
 
 if __name__ == "__main__":

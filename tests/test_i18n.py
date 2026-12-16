@@ -8,6 +8,7 @@ from roms_dashboard.ui.font import get_font
 from roms_dashboard.ui.format import (
     format_int,
     format_pct,
+    format_playtime,
     format_seconds,
     format_signed_int,
     format_signed_pct,
@@ -43,7 +44,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_english_catalog_is_complete(self):
         english = STRINGS["en"]
-        self.assertEqual(len(english), 98)
+        self.assertEqual(len(english), 123)
         for key, text in english.items():
             self.assertTrue(text.strip(), key)
 
@@ -158,7 +159,7 @@ class LayoutBudgetTests(unittest.TestCase):
                 )
 
     def test_tab_titles_fit_the_strip(self):
-        # The six tab titles share the 640 px strip; each one is budgeted
+        # The seven tab titles share the 640 px strip; each one is budgeted
         # in bold with 16 px of padding.
         for lang in LANGUAGES:
             total = 0
@@ -300,6 +301,7 @@ class LayoutBudgetTests(unittest.TestCase):
                 "settings.force_sync",
                 "settings.language",
                 "settings.theme",
+                "settings.export_report",
             ):
                 self.assertLessEqual(
                     self.canvas.text_width(tr(lang, key), "normal"), 240, f"{lang}:{key}"
@@ -309,12 +311,35 @@ class LayoutBudgetTests(unittest.TestCase):
                 "settings.off",
                 "settings.sync_now",
                 "settings.unavailable",
+                "settings.export_now",
                 "status.scanning",
             ):
                 self.assertLessEqual(
                     self.canvas.text_width(tr(lang, key), "small") + 12,
                     160,
                     f"{lang}:{key}",
+                )
+
+    def test_profile_cards_fit_their_card(self):
+        """The Profile cards are 147 px wide with 12 px of padding (profile_view.py).
+
+        The label is drawn as it is, so it has to fit the 123 px of the card;
+        the sub is fitted to the same width, which must never cut it.
+        """
+        for lang in LANGUAGES:
+            for key, params in (
+                ("profile.genres", {}),
+                ("profile.genres.sub", {"count": format_int(1234, lang)}),
+                ("profile.years", {}),
+                ("profile.years.sub", {"first": 1957, "last": 2024}),
+                ("profile.played", {}),
+                ("profile.played.sub", {"time": format_playtime(1234 * 3600, lang)}),
+                ("profile.favorites", {}),
+                ("profile.favorites.sub", {"pct": format_pct(100)}),
+            ):
+                text = tr(lang, key, **params)
+                self.assertLessEqual(
+                    self.canvas.text_width(text, "small"), 123, f"{lang}:{key}"
                 )
 
     def test_empty_messages_fit(self):

@@ -12,9 +12,11 @@ from roms_dashboard.settings import Settings, load_settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import (
     PAGE_STEPS,
+    SETTINGS_ROWS,
     SETTINGS_TAB,
     TAB_HEALTH,
     TAB_OVERVIEW,
+    TAB_PROFILE,
     TAB_SYSTEMS,
     DashboardState,
 )
@@ -318,6 +320,26 @@ class DashboardAppTests(unittest.TestCase):
             self.assertIsNotNone(loaded)
             self.assertEqual(loaded.systems[0].name, "psx")
 
+    def test_cache_save_survives_a_snapshot_that_cannot_be_encoded(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = os.path.join(td, "cache.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state,
+                FakeBackend([]),
+                Canvas(640, 480, state.theme.bg),
+                cache_path=cache,
+            )
+
+            class UnencodableSnapshot(Snapshot):
+                """Stands in for a snapshot holding text that UTF-8 cannot encode."""
+
+                def to_json(self):
+                    raise ValueError("surrogates not allowed")
+
+            app._save_cache(UnencodableSnapshot())  # must not raise
+            self.assertFalse(os.path.exists(cache))
+
     def test_scan_error_keeps_previous_snapshot(self):
         state = self.make_state()
         app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
@@ -377,7 +399,7 @@ class SettingsAppTests(unittest.TestCase):
                 app.handle_action("down")  # theme row
             app.handle_action("right")  # matrix
             app.handle_action("back")  # leaves to the tab we came from and saves
-            self.assertEqual(state.tab, TAB_HEALTH)
+            self.assertEqual(state.tab, TAB_PROFILE)
             self.assertEqual(load_settings(path), Settings(theme="matrix"))
 
     def test_quitting_saves(self):
@@ -410,6 +432,101 @@ class SettingsAppTests(unittest.TestCase):
             app.handle_action("quit")  # retries and succeeds
             self.assertEqual(state.settings_error, "")
             self.assertEqual(load_settings(path), Settings(sync_on_start=False))
+
+    def test_export_report_writes_next_to_the_settings_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            for _ in range(len(SETTINGS_ROWS) - 1):
+                app.handle_action("down")  # export_report row
+            self.assertFalse(state.pending_report)
+            app.handle_action("accept")
+            report_path = os.path.join(td, "report.txt")
+            self.assertFalse(state.pending_report)
+            self.assertEqual(state.report_status, "done")
+            self.assertEqual(state.report_path, report_path)
+            self.assertEqual(state.report_error, "")
+            self.assertTrue(os.path.getsize(report_path) > 0)
+
+    def test_export_report_without_settings_uses_the_default_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = os.path.join(td, "report.txt")
+            state = self.make_state()
+            app = DashboardApp(state, FakeBackend([]), self.canvas(state))
+            state.set_tab(SETTINGS_TAB)
+            for _ in range(len(SETTINGS_ROWS) - 1):
+                app.handle_action("down")
+            with mock.patch(
+                "roms_dashboard.app.report.default_report_path", return_value=target
+            ):
+                app.handle_action("accept")
+            self.assertEqual(state.report_status, "done")
+            self.assertEqual(state.report_path, target)
+            self.assertTrue(os.path.getsize(target) > 0)
+
+    def test_export_report_failure_is_reported_and_keeps_the_app_alive(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            for _ in range(len(SETTINGS_ROWS) - 1):
+                app.handle_action("down")
+            with mock.patch(
+                "roms_dashboard.app.report.write_report",
+                side_effect=OSError("read-only"),
+            ):
+                app.handle_action("accept")
+            self.assertEqual(state.report_status, "error")
+            self.assertIn("read-only", state.report_error)
+            self.assertFalse(state.pending_report)
+            self.assertTrue(app.running)
+            self.assertFalse(os.path.exists(os.path.join(td, "report.txt")))
+
+    def test_export_report_value_error_is_reported_and_keeps_the_app_alive(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            for _ in range(len(SETTINGS_ROWS) - 1):
+                app.handle_action("down")
+            with mock.patch(
+                "roms_dashboard.app.report.write_report",
+                side_effect=ValueError("surrogates not allowed"),
+            ):
+                app.handle_action("accept")
+            self.assertEqual(state.report_status, "error")
+            self.assertIn("surrogates not allowed", state.report_error)
+            self.assertFalse(state.pending_report)
+            self.assertTrue(app.running)
+            self.assertFalse(os.path.exists(os.path.join(td, "report.txt")))
+
+    def test_entering_the_settings_tab_clears_the_previous_status(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), self.canvas(state))
+        state.report_status = "done"
+        state.report_path = os.path.join("userdata", "report.txt")
+        state.report_error = "old"
+        app.handle_action("next_view")
+        self.assertEqual(state.report_status, "done")  # not the settings tab yet
+        for _ in range(SETTINGS_TAB - 1):
+            app.handle_action("next_view")
+        self.assertEqual(state.tab, SETTINGS_TAB)
+        self.assertEqual(state.report_status, "")
+        self.assertEqual(state.report_error, "")
+        # Staying on the tab keeps a new status.
+        state.report_status = "error"
+        app.handle_action("down")
+        self.assertEqual(state.report_status, "error")
 
     def test_no_settings_path_never_writes(self):
         state = self.make_state()
