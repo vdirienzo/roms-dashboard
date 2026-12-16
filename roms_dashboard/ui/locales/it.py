@@ -1,0 +1,87 @@
+"""Italian catalog."""
+
+from __future__ import annotations
+
+STRINGS = {
+    # Header status chip
+    "status.scanning": "SCANSIONE",
+    "status.error": "ERRORE DI SCANSIONE",
+    "status.synced": "SINCRONIZZATO {stamp}",
+    "status.no_data": "NESSUN DATO",
+    # Tab strip
+    "tab.overview": "Panoramica",
+    "tab.systems": "Sistemi",
+    "tab.storage": "Archiviazione",
+    "tab.scraping": "Scraping",
+    "tab.settings": "Impostazioni",
+    # Footer hints
+    "hint.view": "Vista",
+    "hint.move": "Muovi",
+    "hint.exit": "Esci",
+    "hint.change": "Cambia",
+    "hint.select": "Seleziona",
+    "hint.back": "Indietro",
+    # Shared labels
+    "common.roms": "ROMs",
+    "common.count_of": "{count} di {total}",
+    "common.of_size": "di {size}",
+    "common.sys_count": "{count} SIS",
+    "common.no_systems": "Nessun sistema trovato",
+    "common.no_selection": "Nessuna selezione",
+    "common.extensions": "Estensioni",
+    "common.count_size": "{count} · {size}",
+    # Overview cards
+    "card.roms.sub": "su {systems} sistemi",
+    "card.systems": "Sistemi",
+    "card.systems.sub": "con ROMs",
+    "card.rom_size": "Dimensione ROM",
+    "card.rom_size.sub": "file di gioco",
+    "card.free_space": "Spazio libero",
+    "card.free_space.sub": "{pct} di {size}",
+    # Overview panels
+    "overview.scrape_coverage": "Copertura dello scraping",
+    "overview.image": "immagine",
+    "overview.with_image": "Con immagine",
+    "overview.with_description": "Con descrizione",
+    "overview.space_on": "Spazio su /userdata",
+    "overview.free": "Libero: {size}",
+    "overview.gamelist_detail": "Gamelist: {entries} · Non elencati: {unlisted}",
+    "overview.top_systems": "Sistemi con più ROMs",
+    "overview.no_roms": "Nessuna ROM trovata",
+    # Systems view
+    "systems.title": "Sistemi",
+    "systems.column.system": "SISTEMA",
+    "systems.name": "{name}",
+    "systems.name_unconfigured": "{name} · non configurato",
+    "systems.roms_size": "ROMs · {size}",
+    "systems.scraping": "Scraping",
+    "systems.image_ratio": "Immagine  {count}/{total}",
+    "systems.description_ratio": "Descrizione  {count}/{total}",
+    "systems.unlisted": "NON ELENCATI",
+    "systems.ghosts": "FANTASMI",
+    # Storage view
+    "storage.title": "Archiviazione su /userdata",
+    "storage.used": "Usato {used}",
+    "storage.free": "Libero",
+    "storage.size_by_system": "Dimensione per sistema",
+    "storage.none": "Nessun dato di archiviazione",
+    "storage.roms_size": "{games} ROMs · {size}",
+    # Scraping view
+    "scraping.title": "Copertura dello scraping",
+    "scraping.total": "{games} ROMs",
+    "scraping.image": "Immagine",
+    "scraping.description": "Descrizione",
+    "scraping.coverage_by_system": "Copertura per sistema",
+    "scraping.column.system": "Sistema",
+    # Settings window
+    "settings.title": "IMPOSTAZIONI",
+    "settings.sync_on_start": "Sincronizza all'avvio",
+    "settings.force_sync": "Forza sincronizzazione",
+    "settings.language": "Lingua",
+    "settings.theme": "Tema",
+    "settings.on": "SÌ",
+    "settings.off": "NO",
+    "settings.sync_now": "SINCRONIZZA ORA",
+    "settings.unavailable": "N/D",
+    "settings.save_error": "Impossibile salvare le impostazioni",
+}
