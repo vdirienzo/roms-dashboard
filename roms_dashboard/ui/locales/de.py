@@ -45,7 +45,7 @@ STRINGS = {
     "overview.with_description": "Mit Beschreibung",
     "overview.space_on": "Speicher auf /userdata",
     "overview.free": "Frei: {size}",
-    "overview.gamelist_detail": "Gamelist: {entries} · Nicht gelistet: {unlisted}",
+    "overview.gamelist_detail": "Gamelist: {entries} · Ungelistet: {unlisted}",
     "overview.top_systems": "Systeme mit den meisten ROMs",
     "overview.no_roms": "Keine ROMs gefunden",
     # Systems view

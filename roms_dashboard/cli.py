@@ -94,10 +94,16 @@ def _render_preview(
     directory: str,
     settings: Settings,
     overrides: dict[str, str],
+    sync_enabled: bool,
 ) -> None:
     os.makedirs(directory, exist_ok=True)
     for tab in range(len(TABS)):
-        state = DashboardState(snapshot, settings=settings, overrides=overrides)
+        state = DashboardState(
+            snapshot,
+            settings=settings,
+            overrides=overrides,
+            sync_enabled=sync_enabled,
+        )
         state.set_tab(tab)
         canvas = Canvas(views.WIDTH, views.HEIGHT, state.theme.bg)
         views.render_dashboard(canvas, state)
@@ -143,7 +149,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.preview:
             loaded, _path, overrides = _load_settings(args)
-            _render_preview(snapshot, args.preview, loaded, overrides)
+            _render_preview(
+                snapshot,
+                args.preview,
+                loaded,
+                overrides,
+                sync_enabled=not args.demo,
+            )
             return 0
         if not args.demo and not args.no_cache:
             try:

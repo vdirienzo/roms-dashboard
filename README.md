@@ -293,7 +293,7 @@ stored in `settings.json` next to the app
   defaults, and a single invalid value falls back to the default of its
   field. The app always starts.
 - **Sync on start** decides whether a scan starts with the app. With it off
-  the cached data is shown and nothing is scanned. **Force sync** (the fourth
+  the cached data is shown and nothing is scanned. **Force sync** (the second
   row, not stored) starts a scan in the background whatever the toggle says;
   it shows `N/A` in `--demo`, where there is nothing to scan.
 - **Language** changes every label and the number format. `--scan-only` keeps
@@ -635,7 +635,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-146 tests, standard library only, a few seconds. They cover the counting rules
+148 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings), the
 snapshot JSON and the atomic cache, totals, filters and sorting, the canvas
 primitives, number formatting in the five languages, the glyphs of the

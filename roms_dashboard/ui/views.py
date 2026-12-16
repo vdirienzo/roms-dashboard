@@ -21,6 +21,17 @@ MARGIN = 14
 TOP = 84
 BOTTOM = 442
 
+# Coverage donut of the overview: the inner ring leaves a hole of radius
+# DONUT_HOLE_RADIUS around the center, the percentage is drawn above the
+# center and its caption below, both centered on it. The offsets come from the
+# font metrics: the "title" glyphs end 17 px under their draw row and the
+# "small" glyphs start 2 px under theirs, so at DONUT_CAPTION_OFFSET_Y the
+# caption starts on the row right under the percentage and its lowest row
+# stays as close to the center as the percentage allows.
+DONUT_HOLE_RADIUS = 27
+DONUT_PCT_OFFSET_Y = -12
+DONUT_CAPTION_OFFSET_Y = 4
+
 
 def fit_text(canvas: Canvas, text: str, font: str, max_width: int) -> str:
     if max_width <= 0:
@@ -529,11 +540,26 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
         t.cyan,
         0,
     )
-    canvas.draw_donut(cx, cy, 28, 27, 1.0, mix(t.panel, t.magenta, 0.45), None)
+    canvas.draw_donut(
+        cx,
+        cy,
+        DONUT_HOLE_RADIUS + 1,
+        DONUT_HOLE_RADIUS,
+        1.0,
+        mix(t.panel, t.magenta, 0.45),
+        None,
+    )
     center = format_pct(totals.coverage_image_pct, lang)
     cw = canvas.text_width(center, "title")
-    canvas.draw_text(cx - cw // 2, cy - 12, center, t.text, "title")
-    _center_text(canvas, cx, cy + 10, state.tr("overview.image"), t.muted, "small")
+    canvas.draw_text(cx - cw // 2, cy + DONUT_PCT_OFFSET_Y, center, t.text, "title")
+    _center_text(
+        canvas,
+        cx,
+        cy + DONUT_CAPTION_OFFSET_Y,
+        state.tr("overview.image"),
+        t.muted,
+        "small",
+    )
 
     rx = MARGIN + 130
     rw = left_w - 130 - 12

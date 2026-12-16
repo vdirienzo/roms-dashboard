@@ -40,7 +40,7 @@ STRINGS = {
     "card.free_space.sub": "{pct} di {size}",
     # Overview panels
     "overview.scrape_coverage": "Copertura dello scraping",
-    "overview.image": "immagine",
+    "overview.image": "imm.",
     "overview.with_image": "Con immagine",
     "overview.with_description": "Con descrizione",
     "overview.space_on": "Spazio su /userdata",
