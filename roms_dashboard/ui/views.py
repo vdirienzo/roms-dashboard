@@ -12,6 +12,7 @@ from . import state as state_mod
 from .canvas import Canvas, Color
 from .format import format_int, format_pct, format_size
 from .state import DashboardState
+from .settings_view import render_settings
 from .theme import Theme, mix
 
 WIDTH = 640
@@ -1366,6 +1367,7 @@ RENDERERS: dict[int, Callable[[Canvas, DashboardState, float], None]] = {
     1: _render_systems,
     2: _render_storage,
     3: _render_scrape,
+    4: render_settings,
 }
 
 
@@ -1387,6 +1389,10 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.status_text,
         state.theme.name,
         state.settings.language,
+        state.settings.sync_on_start,
+        state.settings_row,
+        state.settings_error,
+        state.sync_enabled,
     )
 
 

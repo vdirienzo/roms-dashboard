@@ -9,7 +9,7 @@ from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.state import DashboardState
 from roms_dashboard.ui.theme import THEMES
-from roms_dashboard.ui import views
+from roms_dashboard.ui import settings_view, views
 
 ALLOWED_LITERALS = {
     # Neutral text that is never translated.
@@ -52,6 +52,21 @@ ALLOWED_LITERALS = {
     "buffer",
     "bars",
     "donuts",
+    # Row kinds and theme field names of settings_view.
+    "toggle",
+    "choice",
+    "action",
+    "green",
+    "muted",
+    "faint",
+    "amber",
+    "cyan",
+    "text",
+    # Row identifiers of settings_view: they come from SETTINGS_ROWS and are
+    # compared, never drawn.
+    "sync_on_start",
+    "force_sync",
+    "language",
 }
 
 
@@ -169,7 +184,7 @@ class ViewsTests(unittest.TestCase):
     def test_render_every_tab_and_save_previews(self):
         snap = rich_snapshot()
         with tempfile.TemporaryDirectory() as td:
-            for tab in range(4):
+            for tab in range(5):
                 state = DashboardState(snap)
                 state.set_tab(tab)
                 canvas = Canvas(640, 480, state.theme.bg)
@@ -203,7 +218,7 @@ class ViewsTests(unittest.TestCase):
 
     def test_render_empty_and_scanning_states(self):
         state = DashboardState(Snapshot())
-        for tab in range(4):
+        for tab in range(5):
             state.set_tab(tab)
             canvas = Canvas(640, 480, state.theme.bg)
             views.render_dashboard(canvas, state)
@@ -295,42 +310,44 @@ class ViewsTests(unittest.TestCase):
             return text
 
         state.tr = spy
-        for tab in range(4):
+        for tab in range(5):
             state.set_tab(tab)
             views.render_dashboard(Canvas(640, 480, state.theme.bg), state)
         self.assertEqual(missing, [])
 
     def test_views_have_no_untranslated_literals(self):
-        source = Path(views.__file__).read_text(encoding="utf-8")
-        self.assertEqual(string_literals(source), [])
+        for module in (views, settings_view):
+            source = Path(module.__file__).read_text(encoding="utf-8")
+            self.assertEqual(string_literals(source), [], module.__name__)
 
     def test_views_have_no_rgb_literals(self):
-        """Colors come from the theme: views.py must not write an RGB tuple.
+        """Colors come from the theme: the views must not write an RGB tuple.
 
         A tuple that is the operand of a comparison (tab in (1, 2, 3)) is not
         a color, so those are skipped.
         """
-        tree = ast.parse(Path(views.__file__).read_text(encoding="utf-8"))
-        compared = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Compare):
-                operands = [node.left, *node.comparators]
-                compared.update(id(child) for child in operands)
-        found = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Tuple) or len(node.elts) != 3:
-                continue
-            if id(node) in compared:
-                continue
-            if all(
-                isinstance(el, ast.Constant)
-                and isinstance(el.value, int)
-                and not isinstance(el.value, bool)
-                and 0 <= el.value <= 255
-                for el in node.elts
-            ):
-                found.append((node.lineno, tuple(el.value for el in node.elts)))
-        self.assertEqual(found, [])
+        for module in (views, settings_view):
+            tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+            compared = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Compare):
+                    operands = [node.left, *node.comparators]
+                    compared.update(id(child) for child in operands)
+            found = []
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Tuple) or len(node.elts) != 3:
+                    continue
+                if id(node) in compared:
+                    continue
+                if all(
+                    isinstance(el, ast.Constant)
+                    and isinstance(el.value, int)
+                    and not isinstance(el.value, bool)
+                    and 0 <= el.value <= 255
+                    for el in node.elts
+                ):
+                    found.append((node.lineno, tuple(el.value for el in node.elts)))
+            self.assertEqual(found, [], module.__name__)
 
     def test_every_theme_renders_every_tab(self):
         snap = rich_snapshot()
