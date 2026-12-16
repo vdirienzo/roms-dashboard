@@ -5,22 +5,38 @@ from __future__ import annotations
 STRINGS = {
     # Header status chip
     "status.scanning": "SCANSIONE",
+    "status.scanning_progress": "SCANSIONE {done}/{total}",
     "status.error": "ERRORE DI SCANSIONE",
     "status.synced": "SINCRONIZZATO {stamp}",
+    "status.synced_duration": "SINCRONIZZATO {stamp} · {seconds} s",
     "status.no_data": "NESSUN DATO",
     # Tab strip
     "tab.overview": "Panoramica",
     "tab.systems": "Sistemi",
     "tab.storage": "Archiviazione",
     "tab.scraping": "Scraping",
+    "tab.health": "Salute",
     "tab.settings": "Impostazioni",
     # Footer hints
     "hint.view": "Vista",
     "hint.move": "Muovi",
+    "hint.sort": "Ordina",
+    "hint.filter": "Filtro",
     "hint.exit": "Esci",
     "hint.change": "Cambia",
     "hint.select": "Seleziona",
     "hint.back": "Indietro",
+    # Sort and filter labels
+    "sort.games": "ROMs",
+    "sort.size": "Dimensione",
+    "sort.name": "Nome",
+    "sort.coverage": "Copertura",
+    "ext.all": "Tutti i tipi",
+    "filter.all": "Tutti",
+    "filter.complete": "Completo",
+    "filter.missing_image": "Senza immagine",
+    "filter.missing_desc": "Senza descrizione",
+    "filter.unlisted": "Non elencati",
     # Shared labels
     "common.roms": "ROMs",
     "common.count_of": "{count} di {total}",
@@ -48,6 +64,8 @@ STRINGS = {
     "overview.gamelist_detail": "Gamelist: {entries} · Non elencati: {unlisted}",
     "overview.top_systems": "Sistemi con più ROMs",
     "overview.no_roms": "Nessuna ROM trovata",
+    # Change summary
+    "delta.since": "Dall'ultimo sync: {roms} ROMs · {size} · immagini {image} · descrizioni {desc}",
     # Systems view
     "systems.title": "Sistemi",
     "systems.column.system": "SISTEMA",
@@ -73,6 +91,18 @@ STRINGS = {
     "scraping.description": "Descrizione",
     "scraping.coverage_by_system": "Copertura per sistema",
     "scraping.column.system": "Sistema",
+    # Health view
+    "health.title": "Salute",
+    "health.issue_count": "{count} PROBLEMI",
+    "health.none": "Nessun problema",
+    "health.top": "Più colpiti",
+    "finding.warnings": "Avvisi dello scanner",
+    "finding.low_space": "Poco spazio libero",
+    "finding.unlisted": "ROMs non elencati",
+    "finding.ghosts": "Voci fantasma",
+    "finding.missing_image": "Immagini mancanti",
+    "finding.missing_desc": "Descrizioni mancanti",
+    "finding.unconfigured": "Non configurati",
     # Settings window
     "settings.title": "IMPOSTAZIONI",
     "settings.sync_on_start": "Sincronizza all'avvio",

@@ -16,26 +16,21 @@ ANIM_STAGGER_MS = 32
 ANIM_TOTAL_MS = 900
 
 # Tab identifiers; the visible titles come from the catalog (tab.<id>).
-TABS = ("overview", "systems", "storage", "scraping", "settings")
+TABS = ("overview", "systems", "storage", "scraping", "health", "settings")
 SETTINGS_TAB = TABS.index("settings")
+TAB_OVERVIEW = TABS.index("overview")
+TAB_SYSTEMS = TABS.index("systems")
+TAB_STORAGE = TABS.index("storage")
+TAB_SCRAPING = TABS.index("scraping")
+TAB_HEALTH = TABS.index("health")
+# Tabs with a selectable list, and the rows each list shows on one screen.
+LIST_TABS = (TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH)
+PAGE_STEPS = {TAB_SYSTEMS: 12, TAB_STORAGE: 9, TAB_SCRAPING: 9, TAB_HEALTH: 12}
 # Rows of the settings window, top to bottom.
 SETTINGS_ROWS = ("sync_on_start", "force_sync", "language", "theme")
 
 SORT_KEYS = aggregate.SORT_KEYS
-SORT_LABELS = {
-    "games": "ROMs",
-    "size": "Size",
-    "name": "Name",
-    "coverage": "Coverage",
-}
 SCRAPE_FILTERS = aggregate.SCRAPE_FILTERS
-SCRAPE_FILTER_LABELS = {
-    "all": "All",
-    "complete": "Complete",
-    "missing_image": "Missing images",
-    "missing_desc": "Missing descriptions",
-    "unlisted": "Unlisted",
-}
 
 
 class DashboardState:
@@ -66,6 +61,12 @@ class DashboardState:
         self.scanning = False
         self.status_text = ""
         self.status_error = False
+        # Progress of the running scan and the change summary of the last one.
+        self.scan_done = 0
+        self.scan_total = 0
+        self.last_delta: aggregate.Delta | None = None
+        # Findings of the current snapshot, computed once per snapshot.
+        self._findings = aggregate.findings(snapshot)
         self.anim_started: float | None = None
         # Settings window.
         self.settings_row = 0
@@ -127,10 +128,11 @@ class DashboardState:
 
     def update_snapshot(self, snapshot: Snapshot) -> None:
         self.snapshot = snapshot
+        self._findings = aggregate.findings(snapshot)
         if self.ext_filter and self.ext_filter not in self.extension_options:
             self.ext_filter = None
         for tab in range(len(TABS)):
-            count = len(self._systems_for_tab(tab))
+            count = len(self._rows_for_tab(tab))
             self._selection[tab] = min(self._selection[tab], max(0, count - 1))
 
     # ----- navigation -----
@@ -141,7 +143,7 @@ class DashboardState:
 
     @selected.setter
     def selected(self, value: int) -> None:
-        count = len(self.current_systems())
+        count = len(self._rows_for_tab(self.tab))
         if count <= 0:
             self._selection[self.tab] = 0
         else:
@@ -155,7 +157,7 @@ class DashboardState:
 
     def _systems_for_tab(self, tab: int) -> list[SystemStats]:
         systems = self.snapshot.systems
-        if tab == 1:
+        if tab == TAB_SYSTEMS:
             ordered = aggregate.sort_systems(systems, self.sort_key, self.ext_filter)
             if self.ext_filter is not None:
                 ordered = [
@@ -164,16 +166,25 @@ class DashboardState:
                     if aggregate.system_games_for_ext(s, self.ext_filter) > 0
                 ]
             return ordered
-        if tab == 2:
+        if tab == TAB_STORAGE:
             return aggregate.sort_systems(systems, "size")
-        if tab == 3:
+        if tab == TAB_SCRAPING:
             return aggregate.sort_systems(
                 systems, "coverage", filter_name=self.scrape_filter
             )
         return []
 
+    def _rows_for_tab(self, tab: int) -> list[SystemStats] | list[aggregate.Finding]:
+        """The selectable rows of a tab: findings on Health, systems elsewhere."""
+        if tab == TAB_HEALTH:
+            return self._findings
+        return self._systems_for_tab(tab)
+
     def current_systems(self) -> list[SystemStats]:
         return self._systems_for_tab(self.tab)
+
+    def current_findings(self) -> list[aggregate.Finding]:
+        return self._findings if self.tab == TAB_HEALTH else []
 
     def selected_system(self) -> SystemStats | None:
         systems = self.current_systems()
@@ -181,8 +192,14 @@ class DashboardState:
             return None
         return systems[min(self.selected, len(systems) - 1)]
 
+    def selected_finding(self) -> aggregate.Finding | None:
+        findings = self.current_findings()
+        if not findings:
+            return None
+        return findings[min(self.selected, len(findings) - 1)]
+
     def move(self, delta: int) -> None:
-        count = len(self.current_systems())
+        count = len(self._rows_for_tab(self.tab))
         if count <= 0:
             self._selection[self.tab] = 0
             return
@@ -190,7 +207,7 @@ class DashboardState:
             0, min(self._selection[self.tab] + delta, count - 1)
         )
 
-    # ----- sort and filters (kept for a future definition) -----
+    # ----- sort and filters -----
 
     def cycle_sort(self) -> None:
         idx = SORT_KEYS.index(self.sort_key)
@@ -236,11 +253,20 @@ class DashboardState:
             self.move(-1)
         elif action == "down":
             self.move(1)
-        # accept and back are ignored outside the settings tab. The
-        # face-button actions (sort, extension filter, scrape filter) are
-        # not defined yet: no button is bound to them and the views do not
-        # advertise them. The cycle_* helpers stay available for a future
-        # definition.
+        elif action == "sort":
+            if self.tab == TAB_SYSTEMS:
+                self.cycle_sort()
+        elif action == "filter":
+            if self.tab == TAB_SYSTEMS:
+                self.cycle_extension()
+            elif self.tab == TAB_SCRAPING:
+                self.cycle_scrape_filter()
+        elif action in ("page_up", "page_down") and self.tab in LIST_TABS:
+            step = PAGE_STEPS.get(self.tab, 1)
+            self.move(-step if action == "page_up" else step)
+        # accept and back are ignored outside the settings tab, and so are
+        # unknown actions and the face-button actions on the tabs that do
+        # not use them.
 
     def _handle_settings_action(self, action: str) -> None:
         row = SETTINGS_ROWS[self.settings_row]

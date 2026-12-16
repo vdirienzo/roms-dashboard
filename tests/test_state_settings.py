@@ -1,13 +1,71 @@
 import unittest
+from unittest import mock
 
-from roms_dashboard.model import Snapshot
+from roms_dashboard import aggregate
+from roms_dashboard.model import Snapshot, SystemStats
 from roms_dashboard.settings import LANGUAGES, THEME_NAMES, Settings
-from roms_dashboard.ui.state import SETTINGS_ROWS, SETTINGS_TAB, TABS, DashboardState
+from roms_dashboard.ui.state import (
+    LIST_TABS,
+    PAGE_STEPS,
+    SCRAPE_FILTERS,
+    SETTINGS_ROWS,
+    SETTINGS_TAB,
+    SORT_KEYS,
+    TAB_HEALTH,
+    TAB_OVERVIEW,
+    TAB_SCRAPING,
+    TAB_STORAGE,
+    TAB_SYSTEMS,
+    TABS,
+    DashboardState,
+)
 from roms_dashboard.ui.theme import THEMES
 
 
 def make_state(**kwargs) -> DashboardState:
     return DashboardState(Snapshot(), **kwargs)
+
+
+def sample_snapshot() -> Snapshot:
+    """Two systems with three extensions and five findings for Health."""
+    return Snapshot(
+        systems=[
+            SystemStats(
+                name="snes",
+                display_name="Super Nintendo",
+                known=True,
+                games=10,
+                extensions={"sfc": 7, "7z": 3},
+                ext_sizes={"sfc": 700, "7z": 300},
+                unlisted=3,
+                ghost=1,
+                missing_image=2,
+            ),
+            SystemStats(
+                name="psx",
+                display_name="PlayStation",
+                known=True,
+                games=4,
+                extensions={"chd": 4},
+                ext_sizes={"chd": 400},
+            ),
+        ],
+        storage_total=100,
+        storage_free=5,
+        warnings=["one", "two"],
+    )
+
+
+def many_systems(count: int) -> list[SystemStats]:
+    return [
+        SystemStats(
+            name=f"sys{index:02d}",
+            display_name=f"System {index:02d}",
+            known=True,
+            games=count - index,
+        )
+        for index in range(count)
+    ]
 
 
 class SettingsStateTests(unittest.TestCase):
@@ -16,7 +74,8 @@ class SettingsStateTests(unittest.TestCase):
         self.assertEqual(state.settings, Settings())
         self.assertIs(state.theme, THEMES["cyberpunk"])
         self.assertEqual(state.tr("status.scanning"), "SCANNING")
-        self.assertEqual(state.tab_title(0), "Overview")
+        self.assertEqual(state.tab_title(TAB_OVERVIEW), "Overview")
+        self.assertEqual(state.tab_title(TAB_HEALTH), "Health")
         self.assertEqual(state.tab_title(SETTINGS_TAB), "Settings")
         self.assertEqual(state.settings_row, 0)
         self.assertFalse(state.pending_sync)
@@ -47,24 +106,26 @@ class SettingsStateTests(unittest.TestCase):
 
     def test_enter_settings_and_leave_with_back(self):
         state = make_state()
-        state.set_tab(2)
-        state.handle_action("next_view")
-        state.handle_action("next_view")
+        state.set_tab(TAB_STORAGE)
+        for _ in range(SETTINGS_TAB - TAB_STORAGE):
+            state.handle_action("next_view")
         self.assertEqual(state.tab, SETTINGS_TAB)
         state.handle_action("back")
-        self.assertEqual(state.tab, 3)  # the tab we came from
+        self.assertEqual(state.tab, TAB_HEALTH)  # the tab we came from
         state.handle_action("prev_view")
+        self.assertEqual(state.tab, TAB_SCRAPING)
         state.handle_action("left")
+        self.assertEqual(state.tab, TAB_STORAGE)
         state.handle_action("right")
-        self.assertEqual(state.tab, 2)
+        self.assertEqual(state.tab, TAB_SCRAPING)
         state.set_tab(SETTINGS_TAB)
         state.handle_action("back")
-        self.assertEqual(state.tab, 2)
+        self.assertEqual(state.tab, TAB_SCRAPING)
 
     def test_left_and_right_change_tabs_only_outside_settings(self):
         state = make_state()
         state.handle_action("right")
-        self.assertEqual(state.tab, 1)
+        self.assertEqual(state.tab, TAB_SYSTEMS)
         state.set_tab(SETTINGS_TAB)
         state.handle_action("right")  # row 0: ON already, nothing changes
         self.assertEqual(state.tab, SETTINGS_TAB)
@@ -180,6 +241,200 @@ class SettingsStateTests(unittest.TestCase):
         state.handle_action("accept")
         state.mark_settings_saved(state.settings_to_save())
         self.assertEqual(state.settings_error, "")
+
+
+class ListActionTests(unittest.TestCase):
+    def test_tab_layout(self):
+        self.assertEqual(
+            TABS, ("overview", "systems", "storage", "scraping", "health", "settings")
+        )
+        self.assertEqual(SETTINGS_TAB, len(TABS) - 1)
+        self.assertEqual(
+            (TAB_OVERVIEW, TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH),
+            (0, 1, 2, 3, 4),
+        )
+        self.assertEqual(
+            LIST_TABS, (TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH)
+        )
+        self.assertEqual(
+            PAGE_STEPS,
+            {TAB_SYSTEMS: 12, TAB_STORAGE: 9, TAB_SCRAPING: 9, TAB_HEALTH: 12},
+        )
+
+    def test_scan_progress_and_delta_default_to_nothing(self):
+        state = make_state()
+        self.assertEqual(state.scan_done, 0)
+        self.assertEqual(state.scan_total, 0)
+        self.assertIsNone(state.last_delta)
+
+    def test_sort_action_cycles_only_on_systems(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_SYSTEMS)
+        seen = [state.sort_key]
+        for _ in range(len(SORT_KEYS) - 1):
+            state.handle_action("sort")
+            seen.append(state.sort_key)
+        self.assertEqual(seen, list(SORT_KEYS))
+        state.handle_action("sort")
+        self.assertEqual(state.sort_key, "games")
+        for tab in (TAB_OVERVIEW, TAB_STORAGE, TAB_SCRAPING, TAB_HEALTH, SETTINGS_TAB):
+            state.set_tab(tab)
+            state.handle_action("sort")
+            self.assertEqual(state.sort_key, "games", tab)
+            self.assertEqual(state.selected, 0, tab)
+
+    def test_filter_action_cycles_the_extension_on_systems(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_SYSTEMS)
+        seen = [state.ext_filter]
+        for _ in range(3):
+            state.handle_action("filter")
+            seen.append(state.ext_filter)
+        self.assertEqual(seen, [None, "sfc", "chd", "7z"])
+        state.handle_action("filter")
+        self.assertIsNone(state.ext_filter)
+        self.assertEqual(state.scrape_filter, "all")
+
+    def test_filter_action_cycles_the_scrape_filter_on_scraping(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_SCRAPING)
+        seen = [state.scrape_filter]
+        for _ in range(len(SCRAPE_FILTERS) - 1):
+            state.handle_action("filter")
+            seen.append(state.scrape_filter)
+        self.assertEqual(seen, list(SCRAPE_FILTERS))
+        state.handle_action("filter")
+        self.assertEqual(state.scrape_filter, "all")
+        self.assertIsNone(state.ext_filter)
+
+    def test_filter_action_is_ignored_on_the_other_tabs(self):
+        state = DashboardState(sample_snapshot())
+        for tab in (TAB_OVERVIEW, TAB_STORAGE, TAB_HEALTH, SETTINGS_TAB):
+            state.set_tab(tab)
+            state.handle_action("filter")
+            self.assertIsNone(state.ext_filter, tab)
+            self.assertEqual(state.scrape_filter, "all", tab)
+            self.assertEqual(state.selected, 0, tab)
+
+    def test_page_actions_move_one_screen_and_clamp_on_the_system_lists(self):
+        state = DashboardState(Snapshot(systems=many_systems(40)))
+        for tab in (TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING):
+            state.set_tab(tab)
+            step = PAGE_STEPS[tab]
+            state.handle_action("page_down")
+            self.assertEqual(state.selected, step, tab)
+            state.handle_action("page_down")
+            self.assertEqual(state.selected, 2 * step, tab)
+            state.handle_action("page_up")
+            self.assertEqual(state.selected, step, tab)
+            state.handle_action("page_up")
+            state.handle_action("page_up")
+            self.assertEqual(state.selected, 0, tab)
+            for _ in range(10):
+                state.handle_action("page_down")
+            self.assertEqual(state.selected, 39, tab)
+
+    def test_page_actions_clamp_on_health(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_HEALTH)
+        rows = len(state.current_findings())
+        self.assertEqual(rows, 5)
+        state.handle_action("page_down")
+        self.assertEqual(state.selected, rows - 1)
+        state.handle_action("page_down")
+        self.assertEqual(state.selected, rows - 1)
+        state.handle_action("page_up")
+        self.assertEqual(state.selected, 0)
+        state.handle_action("page_up")
+        self.assertEqual(state.selected, 0)
+
+    def test_page_actions_are_ignored_outside_the_list_tabs(self):
+        state = DashboardState(sample_snapshot())
+        for tab in (TAB_OVERVIEW, SETTINGS_TAB):
+            state.set_tab(tab)
+            state.handle_action("page_down")
+            state.handle_action("page_up")
+            self.assertEqual(state.tab, tab)
+            self.assertEqual(state.selected, 0, tab)
+            self.assertEqual(state.settings_row, 0, tab)
+
+
+class HealthRowsTests(unittest.TestCase):
+    def test_health_lists_the_findings_of_the_snapshot(self):
+        snapshot = sample_snapshot()
+        state = DashboardState(snapshot)
+        expected = aggregate.findings(snapshot)
+        self.assertEqual(len(expected), 5)
+        state.set_tab(TAB_HEALTH)
+        self.assertEqual(state.current_findings(), expected)
+        self.assertEqual(state.current_systems(), [])
+        self.assertIsNone(state.selected_system())
+
+    def test_findings_are_computed_once_per_snapshot(self):
+        snapshot = sample_snapshot()
+        with mock.patch.object(
+            aggregate, "findings", wraps=aggregate.findings
+        ) as findings:
+            state = DashboardState(snapshot)
+            self.assertEqual(findings.call_count, 1)
+            state.set_tab(TAB_HEALTH)
+            for _ in range(3):
+                state.current_findings()
+                state.selected_finding()
+                state.move(1)
+            self.assertEqual(findings.call_count, 1)
+            state.update_snapshot(sample_snapshot())
+            self.assertEqual(findings.call_count, 2)
+
+    def test_selection_moves_and_clamps_on_health(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_HEALTH)
+        rows = state.current_findings()
+        self.assertEqual(state.selected, 0)
+        self.assertIs(state.selected_finding(), rows[0])
+        state.handle_action("down")
+        state.handle_action("down")
+        self.assertEqual(state.selected, 2)
+        self.assertIs(state.selected_finding(), rows[2])
+        state.move(10)
+        self.assertEqual(state.selected, len(rows) - 1)
+        self.assertIs(state.selected_finding(), rows[-1])
+        state.move(-10)
+        self.assertEqual(state.selected, 0)
+        state.selected = 99
+        self.assertEqual(state.selected, len(rows) - 1)
+        state.selected = -1
+        self.assertEqual(state.selected, 0)
+
+    def test_selected_finding_is_none_outside_health_and_when_empty(self):
+        state = DashboardState(sample_snapshot())
+        for tab in (TAB_OVERVIEW, TAB_SYSTEMS, TAB_STORAGE, TAB_SCRAPING, SETTINGS_TAB):
+            state.set_tab(tab)
+            self.assertEqual(state.current_findings(), [])
+            self.assertIsNone(state.selected_finding())
+        empty = DashboardState(Snapshot())
+        empty.set_tab(TAB_HEALTH)
+        self.assertEqual(empty.current_findings(), [])
+        self.assertIsNone(empty.selected_finding())
+        empty.move(1)
+        empty.handle_action("down")
+        self.assertEqual(empty.selected, 0)
+
+    def test_selection_is_clamped_after_update_snapshot(self):
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_HEALTH)
+        state.selected = 4
+        state.update_snapshot(Snapshot())  # a library without issues
+        self.assertEqual(state.current_findings(), [])
+        self.assertIsNone(state.selected_finding())
+        self.assertEqual(state.selected, 0)
+
+        state = DashboardState(sample_snapshot())
+        state.set_tab(TAB_SYSTEMS)
+        state.selected = 1
+        state.update_snapshot(Snapshot(systems=sample_snapshot().systems[:1]))
+        self.assertEqual(len(state.current_systems()), 1)
+        self.assertEqual(state.selected, 0)
 
 
 if __name__ == "__main__":

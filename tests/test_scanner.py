@@ -1,8 +1,12 @@
+from __future__ import annotations
+
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from roms_dashboard import aggregate, scanner
 from roms_dashboard.model import Snapshot
@@ -37,6 +41,22 @@ def write(path: Path, size: int = 0, text: str | None = None) -> None:
         path.write_text(text, encoding="utf-8")
     else:
         path.write_bytes(b"x" * size)
+
+
+class FakeClock:
+    """Stands in for the time module so the scan duration is deterministic."""
+
+    def __init__(self, monotonic_values):
+        self._monotonic = list(monotonic_values)
+        self.calls = 0
+
+    def monotonic(self):
+        index = min(self.calls, len(self._monotonic) - 1)
+        self.calls += 1
+        return self._monotonic[index]
+
+    def time(self):
+        return 1_700_000_000.0
 
 
 class ScannerFixture(unittest.TestCase):
@@ -212,6 +232,79 @@ class ScanFilesystemTests(ScannerFixture):
         self.assertEqual(snes.missing_image, 1)
 
 
+class ScanProgressTests(ScannerFixture):
+    def visible_dirs(self):
+        return sorted(
+            p.name
+            for p in self.roms.iterdir()
+            if p.is_dir() and not p.name.startswith(".")
+        )
+
+    def scan_with(self, progress):
+        return scanner.scan(
+            roms_root=self.roms,
+            es_systems_path=self.es_cfg,
+            userdata=self.userdata,
+            progress=progress,
+        )
+
+    def test_progress_counts_every_scanned_directory(self):
+        calls = []
+        snap = self.scan_with(lambda done, total: calls.append((done, total)))
+        visible = self.visible_dirs()
+        # The empty folder is scanned too, even though it is left out.
+        self.assertEqual(visible, ["dreamcast", "empty", "gb", "homebrew", "snes"])
+        total = len(visible)
+        self.assertEqual(calls[0], (0, total))
+        self.assertEqual(calls[-1], (total, total))
+        self.assertEqual(calls, [(done, total) for done in range(total + 1)])
+        self.assertEqual(len(snap.systems), 4)
+
+    def test_progress_callback_that_raises_does_not_break_the_scan(self):
+        calls = []
+
+        def failing(done, total):
+            calls.append((done, total))
+            raise RuntimeError("callback failed")
+
+        snap = self.scan_with(failing)
+        self.assertEqual(len(calls), len(self.visible_dirs()) + 1)
+        self.assertEqual(
+            sorted(s.name for s in snap.systems),
+            ["dreamcast", "gb", "homebrew", "snes"],
+        )
+        self.assertTrue(any("gb" in w for w in snap.warnings))
+
+    def test_scan_result_is_the_same_with_and_without_progress(self):
+        plain = self.scan()
+        tracked = self.scan_with(lambda done, total: None)
+        self.assertEqual(tracked.version, plain.version)
+        self.assertEqual(tracked.root, plain.root)
+        self.assertEqual(tracked.systems, plain.systems)
+        self.assertEqual(tracked.warnings, plain.warnings)
+        self.assertEqual(tracked.storage_total, plain.storage_total)
+        self.assertEqual(tracked.storage_free, plain.storage_free)
+
+
+class ScanDurationTests(ScannerFixture):
+    def test_scan_seconds_is_the_rounded_wall_time(self):
+        clock = FakeClock([100.0, 102.3456])
+        with mock.patch("roms_dashboard.scanner.time", clock):
+            snap = self.scan()
+        self.assertGreater(snap.scan_seconds, 0)
+        self.assertEqual(snap.scan_seconds, 2.346)
+        self.assertEqual(clock.calls, 2)
+
+    def test_scan_seconds_stays_within_the_measured_wall_time(self):
+        started = time.monotonic()
+        snap = self.scan()
+        elapsed = time.monotonic() - started
+        self.assertIsInstance(snap.scan_seconds, float)
+        # A tiny tree can round down to 0.0, so only the bounds are checked.
+        self.assertGreaterEqual(snap.scan_seconds, 0.0)
+        self.assertLessEqual(snap.scan_seconds, elapsed)
+
+
 class SnapshotSerializationTests(ScannerFixture):
     def test_roundtrip_json(self):
         snap = self.scan()
@@ -219,6 +312,16 @@ class SnapshotSerializationTests(ScannerFixture):
         self.assertEqual(restored.to_dict(), snap.to_dict())
         # JSON must be serializable plain data.
         json.loads(snap.to_json())
+
+    def test_cache_without_scan_seconds_still_loads(self):
+        data = self.scan().to_dict()
+        del data["scan_seconds"]
+        restored = Snapshot.from_dict(data)
+        self.assertEqual(restored.scan_seconds, 0.0)
+        self.assertEqual(
+            sorted(s.name for s in restored.systems),
+            ["dreamcast", "gb", "homebrew", "snes"],
+        )
 
 
 class AggregateTests(ScannerFixture):

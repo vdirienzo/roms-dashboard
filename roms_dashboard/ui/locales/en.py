@@ -5,22 +5,38 @@ from __future__ import annotations
 STRINGS = {
     # Header status chip
     "status.scanning": "SCANNING",
+    "status.scanning_progress": "SCANNING {done}/{total}",
     "status.error": "SCAN ERROR",
     "status.synced": "SYNCED {stamp}",
+    "status.synced_duration": "SYNCED {stamp} · {seconds} s",
     "status.no_data": "NO DATA",
     # Tab strip
     "tab.overview": "Overview",
     "tab.systems": "Systems",
     "tab.storage": "Storage",
     "tab.scraping": "Scraping",
+    "tab.health": "Health",
     "tab.settings": "Settings",
     # Footer hints
     "hint.view": "View",
     "hint.move": "Move",
+    "hint.sort": "Sort",
+    "hint.filter": "Filter",
     "hint.exit": "Exit",
     "hint.change": "Change",
     "hint.select": "Select",
     "hint.back": "Back",
+    # Sort and filter labels
+    "sort.games": "ROMs",
+    "sort.size": "Size",
+    "sort.name": "Name",
+    "sort.coverage": "Coverage",
+    "ext.all": "All types",
+    "filter.all": "All",
+    "filter.complete": "Complete",
+    "filter.missing_image": "No image",
+    "filter.missing_desc": "No description",
+    "filter.unlisted": "Unlisted",
     # Shared labels
     "common.roms": "ROMs",
     "common.count_of": "{count} of {total}",
@@ -48,6 +64,8 @@ STRINGS = {
     "overview.gamelist_detail": "Gamelist: {entries} · Unlisted: {unlisted}",
     "overview.top_systems": "Systems with most ROMs",
     "overview.no_roms": "No ROMs found",
+    # Change summary
+    "delta.since": "Since last sync: {roms} ROMs · {size} · images {image} · descriptions {desc}",
     # Systems view
     "systems.title": "Systems",
     "systems.column.system": "SYSTEM",
@@ -73,6 +91,18 @@ STRINGS = {
     "scraping.description": "Description",
     "scraping.coverage_by_system": "Coverage by system",
     "scraping.column.system": "System",
+    # Health view
+    "health.title": "Health",
+    "health.issue_count": "{count} ISSUES",
+    "health.none": "No issues found",
+    "health.top": "Most affected",
+    "finding.warnings": "Scanner warnings",
+    "finding.low_space": "Low free space",
+    "finding.unlisted": "Unlisted ROMs",
+    "finding.ghosts": "Ghost entries",
+    "finding.missing_image": "Missing images",
+    "finding.missing_desc": "Missing descriptions",
+    "finding.unconfigured": "Not configured",
     # Settings window
     "settings.title": "SETTINGS",
     "settings.sync_on_start": "Sync on start",

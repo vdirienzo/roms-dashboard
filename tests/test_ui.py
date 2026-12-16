@@ -5,8 +5,22 @@ import unittest
 from roms_dashboard import aggregate
 from roms_dashboard.model import Snapshot, SystemStats
 from roms_dashboard.ui.canvas import Canvas
-from roms_dashboard.ui.format import format_int, format_pct, format_size
-from roms_dashboard.ui.state import DashboardState, SCRAPE_FILTERS, SORT_LABELS, TABS
+from roms_dashboard.ui.format import (
+    format_int,
+    format_pct,
+    format_seconds,
+    format_signed_int,
+    format_signed_pct,
+    format_signed_size,
+    format_size,
+)
+from roms_dashboard.ui.state import (
+    DashboardState,
+    SCRAPE_FILTERS,
+    SETTINGS_TAB,
+    SORT_KEYS,
+    TABS,
+)
 
 
 def pixel(canvas, x, y):
@@ -124,6 +138,45 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(format_pct(100), "100%")
         self.assertEqual(format_pct(100, "fr"), "100%")
 
+    def test_format_seconds(self):
+        self.assertEqual(format_seconds(12.4), "12.4")
+        self.assertEqual(format_seconds(12.4, "es"), "12,4")
+        self.assertEqual(format_seconds(12.4, "fr"), "12,4")
+        self.assertEqual(format_seconds(12.4, "it"), "12,4")
+        self.assertEqual(format_seconds(12.4, "de"), "12,4")
+        self.assertEqual(format_seconds(0), "0.0")
+        self.assertEqual(format_seconds(3, "pt"), "3.0")  # unknown -> English
+        # Never a thousands separator.
+        self.assertEqual(format_seconds(1234.56), "1234.6")
+        self.assertEqual(format_seconds(1234.56, "de"), "1234,6")
+
+    def test_format_signed_int(self):
+        self.assertEqual(format_signed_int(1234), "+1,234")
+        self.assertEqual(format_signed_int(-5), "-5")
+        self.assertEqual(format_signed_int(0), "0")
+        self.assertEqual(format_signed_int(0, "es"), "0")
+        self.assertEqual(format_signed_int(1234, "es"), "+1.234")
+        self.assertEqual(format_signed_int(1234, "it"), "+1.234")
+        self.assertEqual(format_signed_int(1234, "de"), "+1.234")
+        self.assertEqual(format_signed_int(-1234, "fr"), "-1\u202f234")
+
+    def test_format_signed_size(self):
+        self.assertEqual(format_signed_size(12.3 * 1024**3, "es"), "+12,3 GB")
+        self.assertEqual(format_signed_size(12.3 * 1024**3), "+12.3 GB")
+        self.assertEqual(format_signed_size(-1536), "-1.5 KB")
+        self.assertEqual(format_signed_size(-1536, "de"), "-1,5 KB")
+        self.assertEqual(format_signed_size(0), "0 B")
+        self.assertEqual(format_signed_size(0, "fr"), "0 B")
+
+    def test_format_signed_pct(self):
+        self.assertEqual(format_signed_pct(1.2, "es"), "+1,2%")
+        self.assertEqual(format_signed_pct(-3.4, "en"), "-3.4%")
+        self.assertEqual(format_signed_pct(1.2), "+1.2%")
+        self.assertEqual(format_signed_pct(-3.4, "fr"), "-3,4%")
+        self.assertEqual(format_signed_pct(100), "+100.0%")
+        self.assertEqual(format_signed_pct(0), "0%")
+        self.assertEqual(format_signed_pct(0, "de"), "0%")
+
 
 def sample_snapshot():
     return Snapshot(
@@ -188,26 +241,26 @@ class StateTests(unittest.TestCase):
 
     def test_tab_navigation_wraps(self):
         self.assertEqual(
-            TABS, ("overview", "systems", "storage", "scraping", "settings")
+            TABS, ("overview", "systems", "storage", "scraping", "health", "settings")
         )
         self.assertEqual(self.state.tab, 0)
         self.state.handle_action("right")
         self.assertEqual(self.state.tab, 1)
         self.state.handle_action("left")
         self.state.handle_action("left")
-        self.assertEqual(self.state.tab, 4)
+        self.assertEqual(self.state.tab, SETTINGS_TAB)
 
     def test_view_actions_switch_tabs(self):
         self.state.handle_action("next_view")
         self.assertEqual(self.state.tab, 1)
         self.state.handle_action("prev_view")
         self.state.handle_action("prev_view")
-        self.assertEqual(self.state.tab, 4)
+        self.assertEqual(self.state.tab, SETTINGS_TAB)
         self.state.handle_action("next_view")
         self.assertEqual(self.state.tab, 0)
 
     def test_accept_and_back_are_ignored_outside_settings(self):
-        for tab in range(4):
+        for tab in range(SETTINGS_TAB):
             self.state.set_tab(tab)
             self.state.handle_action("accept")
             self.state.handle_action("back")
@@ -301,12 +354,12 @@ class StateTests(unittest.TestCase):
         state.set_tab(1)
         self.assertEqual(state.selected, 1)
         empty = DashboardState(Snapshot())
-        for tab in range(5):
+        for tab in range(len(TABS)):
             empty.set_tab(tab)
             empty.move(1)
             self.assertIsNone(empty.selected_system())
-        self.assertEqual(len(SORT_LABELS), 4)
-        self.assertTrue(all(isinstance(v, str) for v in SORT_LABELS.values()))
+        self.assertEqual(len(SORT_KEYS), 4)
+        self.assertTrue(all(isinstance(v, str) for v in SORT_KEYS))
 
 
 if __name__ == "__main__":

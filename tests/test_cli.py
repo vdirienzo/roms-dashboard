@@ -10,6 +10,7 @@ from unittest import mock
 from roms_dashboard import cli
 from roms_dashboard.model import load_snapshot
 from roms_dashboard.settings import Settings, load_settings, save_settings
+from roms_dashboard.ui.state import TABS
 
 
 class FakeSdlBackend:
@@ -37,8 +38,16 @@ class FakeSdlBackend:
 
 
 class SettingsScriptBackend(FakeSdlBackend):
-    # tab 0 -> 1 -> 2 -> 3 -> 4 (settings), sync on start OFF, quit
-    script = ("next_view", "next_view", "next_view", "next_view", "accept", "quit")
+    # tab 0 -> 1 -> 2 -> 3 -> 4 -> 5 (settings), sync on start OFF, quit
+    script = (
+        "next_view",
+        "next_view",
+        "next_view",
+        "next_view",
+        "next_view",
+        "accept",
+        "quit",
+    )
 
 
 class FakeWorker:
@@ -131,18 +140,18 @@ class CliTests(unittest.TestCase):
             self.assertIn("Super Nintendo", text)
             self.assertFalse(os.path.exists(cache))
 
-    def test_demo_preview_writes_five_views(self):
+    def test_demo_preview_writes_every_view(self):
         with tempfile.TemporaryDirectory() as td:
             settings = os.path.join(td, "settings.json")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 rc = cli.main(["--demo", "--preview", td, "--settings", settings])
             self.assertEqual(rc, 0)
-            for tab in range(5):
+            for tab in range(len(TABS)):
                 path = os.path.join(td, f"tab{tab}.ppm")
                 self.assertTrue(os.path.isfile(path))
                 self.assertGreater(os.path.getsize(path), 1000)
-            self.assertIn("tab4.ppm", out.getvalue())
+            self.assertIn("tab5.ppm", out.getvalue())
 
     def test_preview_honours_theme_and_language(self):
         with tempfile.TemporaryDirectory() as td:

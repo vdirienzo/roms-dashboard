@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .model import Snapshot, SystemStats
 
@@ -157,3 +157,103 @@ def extension_summary_full(systems: list[SystemStats]) -> list[tuple[str, Extens
             sizes[ext] += system.ext_sizes.get(ext, 0)
     ordered = sorted(counts, key=lambda e: (-counts[e], -sizes[e], e))
     return [(ext, ExtensionTotals(counts[ext], sizes[ext])) for ext in ordered]
+
+
+# Change summary and findings: pure functions over a Snapshot.
+LOW_SPACE_PCT = 90.0
+MAX_WARNING_LINES = 50
+MAX_TOP_ITEMS = 8
+MAX_UNCONFIGURED_ITEMS = 12
+
+
+@dataclass
+class Delta:
+    games: int
+    systems: int
+    size_bytes: int
+    coverage_image_pct: float
+    coverage_desc_pct: float
+    storage_free: int
+
+
+def delta(old: Snapshot, new: Snapshot) -> Delta:
+    """How the headline figures changed: new minus old."""
+    before = totals(old)
+    after = totals(new)
+    return Delta(
+        games=after.games - before.games,
+        systems=after.systems - before.systems,
+        size_bytes=after.size_bytes - before.size_bytes,
+        coverage_image_pct=after.coverage_image_pct - before.coverage_image_pct,
+        coverage_desc_pct=after.coverage_desc_pct - before.coverage_desc_pct,
+        storage_free=after.storage_free - before.storage_free,
+    )
+
+
+@dataclass
+class Finding:
+    key: str
+    count: int
+    unit: str = "count"
+    items: list[tuple[str, int]] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    samples: list[tuple[str, int, list[str]]] = field(default_factory=list)
+
+
+def _top_systems(
+    systems: list[SystemStats], attribute: str, limit: int
+) -> list[tuple[str, int]]:
+    """The systems behind a finding: largest value first, ties by folder name."""
+    contributing = [s for s in systems if getattr(s, attribute) > 0]
+    contributing.sort(key=lambda s: (-getattr(s, attribute), s.name))
+    return [(s.display_name, getattr(s, attribute)) for s in contributing[:limit]]
+
+
+def findings(snapshot: Snapshot) -> list[Finding]:
+    """Problems worth showing, in a fixed order; a finding with count 0 is left out."""
+    t = totals(snapshot)
+    result: list[Finding] = []
+
+    if snapshot.warnings:
+        result.append(
+            Finding(
+                key="warnings",
+                count=len(snapshot.warnings),
+                lines=list(snapshot.warnings[:MAX_WARNING_LINES]),
+            )
+        )
+    if t.storage_total > 0 and t.storage_used_pct >= LOW_SPACE_PCT:
+        result.append(
+            Finding(key="low_space", count=round(t.storage_used_pct), unit="pct")
+        )
+    for key, total, attribute in (
+        ("unlisted", t.unlisted, "unlisted"),
+        ("ghosts", t.ghost, "ghost"),
+        ("missing_image", t.missing_image, "missing_image"),
+        ("missing_desc", t.missing_desc, "missing_desc"),
+    ):
+        if total > 0:
+            result.append(
+                Finding(
+                    key=key,
+                    count=total,
+                    items=_top_systems(snapshot.systems, attribute, MAX_TOP_ITEMS),
+                )
+            )
+
+    unconfigured = sorted(
+        (s for s in snapshot.systems if not s.known),
+        key=lambda s: (-s.games, s.name),
+    )
+    if unconfigured:
+        result.append(
+            Finding(
+                key="unconfigured",
+                count=len(unconfigured),
+                items=[
+                    (s.display_name, s.games)
+                    for s in unconfigured[:MAX_UNCONFIGURED_ITEMS]
+                ],
+            )
+        )
+    return result

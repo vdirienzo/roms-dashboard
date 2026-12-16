@@ -85,12 +85,15 @@ class SettingsViewTests(unittest.TestCase):
         views.render_dashboard(canvas, state)
         self.assertEqual(bytes(canvas.buffer), clean)
 
-    def test_fifth_tab_draws_its_title(self):
+    def test_settings_tab_draws_its_title(self):
         from unittest import mock
 
         state = make_state()
         state.set_tab(SETTINGS_TAB)
         canvas = Canvas(640, 480, state.theme.bg)
+        widths = views.tab_widths(canvas, state)
+        left = sum(widths[:-1])
+        views._ANIM_CACHE = None
         with mock.patch.object(
             canvas, "draw_text", wraps=canvas.draw_text
         ) as draw_text:
@@ -104,11 +107,13 @@ class SettingsViewTests(unittest.TestCase):
         self.assertTrue(
             any(
                 call["text"] == "Settings"
-                and call["x"] >= 4 * 128
+                and call["x"] >= left
+                and call["x"] + canvas.text_width("Settings", call["font"])
+                <= left + widths[-1]
                 and call["y"] == 43 + 7
                 for call in calls
             ),
-            "the fifth tab does not draw its title",
+            "the settings tab does not draw its title inside its own tab",
         )
         self.assertFalse(hasattr(views, "_draw_gear"))
 

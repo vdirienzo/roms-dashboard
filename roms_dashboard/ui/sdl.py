@@ -58,6 +58,11 @@ _CONTROLLER_EVENTS = frozenset(
 # or a duplicated event, not a second press (nobody taps faster than 12 Hz).
 REPEAT_GUARD_S = 0.08
 
+# Analog triggers (SDL_CONTROLLER_AXIS_TRIGGERLEFT/RIGHT and their raw twins).
+# Unlike a stick, a trigger can jitter around the threshold, so every crossing
+# of axes 4 and 5 also goes through the repeat guard.
+_TRIGGER_AXES = frozenset({4, 5})
+
 # Optional diagnostic log of every raw SDL event and the action it produced.
 # Enable with ROM_DASHBOARD_INPUT_LOG=/path/to/log; nothing is written otherwise.
 INPUT_LOG_ENV = "ROM_DASHBOARD_INPUT_LOG"
@@ -538,12 +543,23 @@ class SdlBackend:
                         note = "repeat-guard"
                 else:  # SDL_JOYAXISMOTION
                     key = ("axis", event.jaxis.which, event.jaxis.axis)
-                    action = input_map.axis_to_action(event.jaxis.axis, event.jaxis.value)
+                    action = input_map.axis_to_action(
+                        event.jaxis.axis,
+                        event.jaxis.value,
+                        profile=self.joystick_profile,
+                    )
                     previous = self._axis_last.get(key)
                     self._axis_last[key] = action
                     if action == previous:
                         action = None
                         note = "axis-repeat"
+                    elif (
+                        action
+                        and event.jaxis.axis in _TRIGGER_AXES
+                        and self._repeat_too_fast(key, action)
+                    ):
+                        action = None
+                        note = "repeat-guard"
             elif etype in _CONTROLLER_EVENTS:
                 if self.input_source != "controller":
                     note = "ignored-controller"
@@ -564,6 +580,13 @@ class SdlBackend:
                     if action == previous:
                         action = None
                         note = "axis-repeat"
+                    elif (
+                        action
+                        and event.caxis.axis in _TRIGGER_AXES
+                        and self._repeat_too_fast(key, action)
+                    ):
+                        action = None
+                        note = "repeat-guard"
             elif etype in (SDL_CONTROLLERDEVICEADDED, SDL_JOYDEVICEADDED):
                 self._open_controller()
             self._log_event(event, action, note)

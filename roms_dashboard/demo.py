@@ -88,5 +88,7 @@ def build_demo_snapshot() -> Snapshot:
         storage_total=112 * 1024**3,
         storage_free=int(13.7 * 1024**3),
         systems=systems,
-        warnings=[],
+        # The preview and --demo show the duration chip and the warnings row.
+        warnings=["Demo data: no console was scanned"],
+        scan_seconds=12.4,
     )

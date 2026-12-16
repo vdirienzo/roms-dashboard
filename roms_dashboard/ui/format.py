@@ -39,3 +39,32 @@ def format_int(value: int, lang: str = "en") -> str:
 def format_pct(value: float, lang: str = "en") -> str:
     """Percentages have no separators; lang keeps the signature uniform."""
     return f"{int(round(value))}%"
+
+
+def format_seconds(value: float, lang: str = "en") -> str:
+    """One decimal with the decimal separator of the language, no thousands separator."""
+    _, decimal = _separators(lang)
+    return f"{float(value):.1f}".replace(".", decimal)
+
+
+def format_signed_int(value: int, lang: str = "en") -> str:
+    """A change in a whole number: an explicit sign, and no sign for zero."""
+    if value == 0:
+        return format_int(0, lang)
+    return ("+" if value > 0 else "-") + format_int(abs(value), lang)
+
+
+def format_signed_size(value: float | int, lang: str = "en") -> str:
+    """A change in a size: an explicit sign, and no sign for zero."""
+    if value == 0:
+        return format_size(0, lang)
+    return ("+" if value > 0 else "-") + format_size(abs(value), lang)
+
+
+def format_signed_pct(value: float, lang: str = "en") -> str:
+    """A change in percentage points: one decimal, an explicit sign, no sign for zero."""
+    if value == 0:
+        return "0%"
+    _, decimal = _separators(lang)
+    sign = "+" if value > 0 else "-"
+    return f"{sign}{abs(float(value)):.1f}%".replace(".", decimal)

@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--preview",
         metavar="DIR",
-        help="render the 5 views as PPM files into DIR and exit (no SDL)",
+        help="render every view as PPM files into DIR and exit (no SDL)",
     )
     return parser
 

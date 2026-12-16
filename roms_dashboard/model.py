@@ -47,6 +47,9 @@ class Snapshot:
     storage_total: int = 0
     storage_free: int = 0
     warnings: list[str] = field(default_factory=list)
+    # Wall time of the scan that produced this snapshot; 0.0 when unknown
+    # (caches written before this field existed still load).
+    scan_seconds: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)

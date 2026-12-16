@@ -14,6 +14,7 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from typing import Callable
 
 from .model import SCHEMA_VERSION, Snapshot, SystemStats
 
@@ -239,11 +240,25 @@ def _storage(userdata: str) -> tuple[int, int]:
     return st.f_blocks * block, st.f_bavail * block
 
 
+def _report_progress(
+    progress: Callable[[int, int], None] | None, done: int, total: int
+) -> None:
+    """Tell the caller how far the scan is; a faulty callback never aborts it."""
+    if progress is None:
+        return
+    try:
+        progress(done, total)
+    except Exception:  # noqa: BLE001 - the scan result matters more than the callback
+        pass
+
+
 def scan(
     roms_root: str | os.PathLike = DEFAULT_ROMS_ROOT,
     es_systems_path: str | os.PathLike | None = DEFAULT_ES_SYSTEMS,
     userdata: str | os.PathLike = DEFAULT_USERDATA,
+    progress: Callable[[int, int], None] | None = None,
 ) -> Snapshot:
+    started = time.monotonic()
     roms_root = os.fspath(roms_root)
     userdata = os.fspath(userdata)
     warnings: list[str] = []
@@ -261,22 +276,26 @@ def scan(
         warnings.append(f"could not read {roms_root} ({exc})")
         dirs = []
 
-    for entry in dirs:
-        if entry.name.startswith("."):
-            continue
+    visible = [entry for entry in dirs if not entry.name.startswith(".")]
+    total = len(visible)
+    _report_progress(progress, 0, total)
+
+    for done, entry in enumerate(visible, start=1):
         stats = _scan_system(
             entry.path, entry.name, definitions.get(entry.name), warnings
         )
         if stats.games > 0:
             systems.append(stats)
+        _report_progress(progress, done, total)
 
-    total, free = _storage(userdata)
+    storage_total, storage_free = _storage(userdata)
     return Snapshot(
         version=SCHEMA_VERSION,
         generated_at=time.time(),
         root=roms_root,
         systems=systems,
-        storage_total=total,
-        storage_free=free,
+        storage_total=storage_total,
+        storage_free=storage_free,
         warnings=warnings,
+        scan_seconds=round(time.monotonic() - started, 3),
     )

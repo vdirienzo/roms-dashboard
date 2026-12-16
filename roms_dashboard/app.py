@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Callable
 
-from . import scanner
+from . import aggregate, scanner
 from .model import Snapshot, load_snapshot, save_snapshot
 from .settings import save_settings
 from .ui import views
@@ -29,6 +29,8 @@ class ScanWorker:
         self.error: BaseException | None = None
         self.finished = False
         self.started = False
+        self.progress_done = 0
+        self.progress_total = 0
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -38,12 +40,18 @@ class ScanWorker:
         self._thread = threading.Thread(target=self._run, name="roms-scan", daemon=True)
         self._thread.start()
 
+    def _report(self, done: int, total: int) -> None:
+        """Store how far the scan is; the UI loop reads it on the next frame."""
+        self.progress_done = done
+        self.progress_total = total
+
     def _run(self) -> None:
         try:
             self.snapshot = scanner.scan(
                 roms_root=self.roms_root,
                 es_systems_path=self.es_systems_path,
                 userdata=self.userdata,
+                progress=self._report,
             )
         except BaseException as exc:  # noqa: BLE001 - report any scan failure to the UI
             self.error = exc
@@ -110,6 +118,8 @@ class DashboardApp:
         self.worker = worker
         self._worker_handled = False
         self.state.scanning = True
+        self.state.scan_done = 0
+        self.state.scan_total = 0
         worker.start()
 
     def check_worker(self) -> None:
@@ -118,10 +128,17 @@ class DashboardApp:
             return
         self._worker_handled = True
         self.state.scanning = False
+        self.state.scan_done = 0
+        self.state.scan_total = 0
         if worker.error is not None:
             self.state.status_error = True
             self.state.status_text = f"Scan error: {worker.error}"
         elif worker.snapshot is not None:
+            previous = self.state.snapshot
+            if previous.systems and previous.generated_at > 0:
+                self.state.last_delta = aggregate.delta(previous, worker.snapshot)
+            else:
+                self.state.last_delta = None
             self.state.update_snapshot(worker.snapshot)
             self.state.status_error = False
             self.state.status_text = ""
@@ -183,6 +200,13 @@ class DashboardApp:
         last_pulse = 0.0
         was_animating = False
         while self.running:
+            if self.state.scanning and self.worker is not None:
+                done = getattr(self.worker, "progress_done", 0)
+                total = getattr(self.worker, "progress_total", 0)
+                if (done, total) != (self.state.scan_done, self.state.scan_total):
+                    self.state.scan_done = done
+                    self.state.scan_total = total
+                    self.dirty = True
             now = time.monotonic()
             animating = self.state.is_animating(now)
             if animating or was_animating:

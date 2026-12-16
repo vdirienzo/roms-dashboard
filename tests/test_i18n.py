@@ -5,8 +5,17 @@ import unittest
 from roms_dashboard.settings import DEFAULT_LANGUAGE, LANGUAGES
 from roms_dashboard.ui.canvas import Canvas
 from roms_dashboard.ui.font import get_font
-from roms_dashboard.ui.format import format_int, format_pct, format_size
+from roms_dashboard.ui.format import (
+    format_int,
+    format_pct,
+    format_seconds,
+    format_signed_int,
+    format_signed_pct,
+    format_signed_size,
+    format_size,
+)
 from roms_dashboard.ui.i18n import LANGUAGE_NAMES, STRINGS, tr
+from roms_dashboard.ui.state import SCRAPE_FILTERS, SORT_KEYS
 from roms_dashboard.ui.views import (
     DONUT_CAPTION_OFFSET_Y,
     DONUT_HOLE_RADIUS,
@@ -34,7 +43,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_english_catalog_is_complete(self):
         english = STRINGS["en"]
-        self.assertEqual(len(english), 71)
+        self.assertEqual(len(english), 98)
         for key, text in english.items():
             self.assertTrue(text.strip(), key)
 
@@ -97,6 +106,33 @@ class NumberFormatTests(unittest.TestCase):
         self.assertEqual(format_size(91.8 * 1024**3, "fr"), "91,8 GB")
         self.assertEqual(format_pct(92.4, "de"), "92%")
 
+    def test_signed_and_duration_formats_per_language(self):
+        for lang, expected in (
+            ("en", "12.4"),
+            ("es", "12,4"),
+            ("fr", "12,4"),
+            ("it", "12,4"),
+            ("de", "12,4"),
+        ):
+            self.assertEqual(format_seconds(12.4, lang), expected, lang)
+        for lang, expected in (
+            ("en", "+1,234"),
+            ("es", "+1.234"),
+            ("fr", "+1\u202f234"),
+            ("it", "+1.234"),
+            ("de", "+1.234"),
+        ):
+            self.assertEqual(format_signed_int(1234, lang), expected, lang)
+        self.assertEqual(format_signed_int(-1234, "en"), "-1,234")
+        self.assertEqual(format_signed_int(0, "fr"), "0")
+        self.assertEqual(format_signed_size(12.3 * 1024**3, "es"), "+12,3 GB")
+        self.assertEqual(format_signed_size(-12.3 * 1024**3, "fr"), "-12,3 GB")
+        self.assertEqual(format_signed_size(0, "it"), "0 B")
+        self.assertEqual(format_signed_pct(1.2, "es"), "+1,2%")
+        self.assertEqual(format_signed_pct(-3.4, "en"), "-3.4%")
+        self.assertEqual(format_signed_pct(1.2, "de"), "+1,2%")
+        self.assertEqual(format_signed_pct(0, "de"), "0%")
+
 
 class LayoutBudgetTests(unittest.TestCase):
     """Every string must fit its fixed width in every language."""
@@ -110,8 +146,10 @@ class LayoutBudgetTests(unittest.TestCase):
         for lang in LANGUAGES:
             for key, params in (
                 ("status.scanning", {}),
+                ("status.scanning_progress", {"done": "62", "total": "62"}),
                 ("status.error", {}),
                 ("status.synced", {"stamp": "23:59"}),
+                ("status.synced_duration", {"stamp": "23:59", "seconds": "12.4"}),
                 ("status.no_data", {}),
             ):
                 text = tr(lang, key, **params)
@@ -119,15 +157,16 @@ class LayoutBudgetTests(unittest.TestCase):
                     self.canvas.text_width(text, "bold") + 22, 400, f"{lang}:{key}"
                 )
 
-    def test_tab_titles_fit_a_fifth_of_the_strip(self):
+    def test_tab_titles_fit_the_strip(self):
+        # The six tab titles share the 640 px strip; each one is budgeted
+        # in bold with 16 px of padding.
         for lang in LANGUAGES:
+            total = 0
             for key in STRINGS["en"]:
                 if not key.startswith("tab."):
                     continue
-                text = tr(lang, key)
-                self.assertLessEqual(
-                    self.canvas.text_width(text, "bold"), 112, f"{lang}:{key}"
-                )
+                total += self.canvas.text_width(tr(lang, key), "bold") + 16
+            self.assertLessEqual(total, 640, lang)
 
     def test_footer_hints_fit(self):
         def row_width(pairs):
@@ -149,6 +188,24 @@ class LayoutBudgetTests(unittest.TestCase):
                     ("Start/Select", tr(lang, "hint.exit")),
                 ],
                 [
+                    ("L1/R1", tr(lang, "hint.view")),
+                    ("Up/Down", tr(lang, "hint.move")),
+                    ("X", tr(lang, "hint.sort")),
+                    ("Y", tr(lang, "hint.filter")),
+                    ("Start/Select", tr(lang, "hint.exit")),
+                ],
+                [
+                    ("L1/R1", tr(lang, "hint.view")),
+                    ("Up/Down", tr(lang, "hint.move")),
+                    ("Y", tr(lang, "hint.filter")),
+                    ("Start/Select", tr(lang, "hint.exit")),
+                ],
+                [
+                    ("L1/R1", tr(lang, "hint.view")),
+                    ("Up/Down", tr(lang, "hint.move")),
+                    ("Start/Select", tr(lang, "hint.exit")),
+                ],
+                [
                     ("Up/Down", tr(lang, "hint.move")),
                     ("Left/Right", tr(lang, "hint.change")),
                     ("A", tr(lang, "hint.select")),
@@ -157,6 +214,84 @@ class LayoutBudgetTests(unittest.TestCase):
             ]
             for pairs in rows:
                 self.assertLessEqual(row_width(pairs), 590, f"{lang}: {pairs}")
+
+    def test_systems_header_chips_fit_next_to_the_title(self):
+        """The sort and extension chips sit left of the count chip (views.py).
+
+        The title starts at x = 26 and the count chip ends at x = 362; a chip
+        is drawn only while its left edge is at least 8 px right of the title.
+        With a three-digit system count the three chips always fit.
+        """
+        for lang in LANGUAGES:
+            title_right = 26 + self.canvas.text_width(tr(lang, "systems.title"), "bold")
+            ext_w = self.canvas.text_width(tr(lang, "ext.all"), "small") + 10
+            count_w = (
+                self.canvas.text_width(
+                    tr(lang, "common.sys_count", count=format_int(123, lang)), "small"
+                )
+                + 10
+            )
+            for key in SORT_KEYS:
+                sort_w = self.canvas.text_width(tr(lang, f"sort.{key}"), "small") + 10
+                left = 362 - count_w - 6 - sort_w - 6 - ext_w
+                self.assertGreaterEqual(left, title_right + 8, f"{lang}: sort.{key}")
+
+    def test_scraping_filter_chip_fits_the_list_header(self):
+        """The filter chip is right-aligned on the row of the list title (views.py).
+
+        The list panel is 612 px wide with 12 px of padding on each side, so
+        the title and the chip share 588 px.
+        """
+        for lang in LANGUAGES:
+            title_w = self.canvas.text_width(
+                tr(lang, "scraping.coverage_by_system"), "bold"
+            )
+            for name in SCRAPE_FILTERS:
+                chip_w = self.canvas.text_width(tr(lang, f"filter.{name}"), "small") + 10
+                self.assertLessEqual(
+                    title_w + 12 + chip_w, 588, f"{lang}: filter.{name}"
+                )
+
+    def test_delta_line_fits_the_screen(self):
+        for lang in LANGUAGES:
+            text = tr(
+                lang,
+                "delta.since",
+                roms="+1.234",
+                size="+12,3 GB",
+                image="+1,2%",
+                desc="-3,4%",
+            )
+            self.assertLessEqual(
+                self.canvas.text_width(text, "small"), 608, f"{lang}: {text!r}"
+            )
+
+    def test_health_labels_fit(self):
+        for lang in LANGUAGES:
+            for key in STRINGS["en"]:
+                if not key.startswith("finding."):
+                    continue
+                text = tr(lang, key)
+                self.assertLessEqual(
+                    self.canvas.text_width(text, "normal"), 230, f"{lang}:{key}"
+                )
+                self.assertLessEqual(
+                    self.canvas.text_width(text, "bold"), 220, f"{lang}:{key}"
+                )
+            self.assertLessEqual(
+                self.canvas.text_width(tr(lang, "health.none"), "normal"),
+                260,
+                lang,
+            )
+            self.assertLessEqual(
+                self.canvas.text_width(tr(lang, "health.top"), "bold"),
+                220,
+                lang,
+            )
+            count = tr(lang, "health.issue_count", count="1.234")
+            self.assertLessEqual(
+                self.canvas.text_width(count, "small"), 110, f"{lang}: {count!r}"
+            )
 
     def test_settings_labels_and_chips_fit(self):
         for lang in LANGUAGES:

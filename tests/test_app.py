@@ -10,7 +10,14 @@ from roms_dashboard.app import DashboardApp, ScanWorker, default_cache_path
 from roms_dashboard.model import Snapshot, SystemStats, load_snapshot
 from roms_dashboard.settings import Settings, load_settings
 from roms_dashboard.ui.canvas import Canvas
-from roms_dashboard.ui.state import SETTINGS_TAB, DashboardState
+from roms_dashboard.ui.state import (
+    PAGE_STEPS,
+    SETTINGS_TAB,
+    TAB_HEALTH,
+    TAB_OVERVIEW,
+    TAB_SYSTEMS,
+    DashboardState,
+)
 
 
 class FakeBackend:
@@ -36,6 +43,15 @@ class FakeWorker:
 
     def start(self):
         self.started = True
+
+
+class ProgressWorker(FakeWorker):
+    """A fake worker that reports how far the scan is."""
+
+    def __init__(self, progress_done=0, progress_total=0, **kwargs):
+        super().__init__(**kwargs)
+        self.progress_done = progress_done
+        self.progress_total = progress_total
 
 
 class ScanWorkerTests(unittest.TestCase):
@@ -116,12 +132,26 @@ class DashboardAppTests(unittest.TestCase):
         app.handle_action("down")
         self.assertEqual(state.selected, 1)
         self.assertIsNone(state.anim_started)  # navigating rows does not animate/carry bars
-        app.handle_action("x")  # the extension filter option no longer exists
+        # Systems: sort and filter change the list and replay the animation.
+        self.assertEqual(state.tab, TAB_SYSTEMS)
+        state.anim_started = None
+        sort_key = state.sort_key
+        app.handle_action("sort")
+        self.assertNotEqual(state.sort_key, sort_key)
+        self.assertIsNotNone(state.anim_started)
+        state.anim_started = None
+        app.handle_action("filter")
+        self.assertIsNotNone(state.ext_filter)
+        self.assertIsNotNone(state.anim_started)
+        # Overview: both are ignored and nothing animates.
+        state.set_tab(TAB_OVERVIEW)
+        state.anim_started = None
+        sort_key, ext_filter = state.sort_key, state.ext_filter
+        app.handle_action("sort")
+        app.handle_action("filter")
+        self.assertEqual(state.sort_key, sort_key)
+        self.assertEqual(state.ext_filter, ext_filter)
         self.assertIsNone(state.anim_started)
-        self.assertIsNone(state.ext_filter)
-        app.handle_action("a")  # the sort option no longer exists
-        self.assertIsNone(state.anim_started)
-        self.assertEqual(state.sort_key, "games")
         state.anim_started = None
         app.worker = FakeWorker(
             finished=True,
@@ -131,6 +161,133 @@ class DashboardAppTests(unittest.TestCase):
         )
         app.check_worker()
         self.assertIsNotNone(state.anim_started)
+
+    def test_page_down_moves_a_page_on_systems_and_is_ignored_on_overview(self):
+        state = DashboardState(
+            Snapshot(
+                systems=[
+                    SystemStats(name=f"sys{i:02d}", display_name=f"System {i}", games=10)
+                    for i in range(20)
+                ]
+            )
+        )
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+        state.set_tab(TAB_SYSTEMS)
+        app.handle_action("page_down")
+        self.assertEqual(state.selected, PAGE_STEPS[TAB_SYSTEMS])
+        app.handle_action("page_up")
+        self.assertEqual(state.selected, 0)
+        state.set_tab(TAB_OVERVIEW)
+        app.handle_action("page_down")
+        self.assertEqual(state.selected, 0)
+
+    def test_run_publishes_scan_progress_into_the_state(self):
+        state = self.make_state()
+        worker = ProgressWorker(progress_done=3, progress_total=7)
+        backend = FakeBackend([[], ["quit"]])
+        app = DashboardApp(state, backend, Canvas(640, 480, state.theme.bg), worker=worker)
+        app.run()
+        self.assertTrue(state.scanning)  # the fake worker never finishes
+        self.assertEqual((state.scan_done, state.scan_total), (3, 7))
+
+    def test_run_keeps_the_progress_at_zero_without_a_reporting_worker(self):
+        state = self.make_state()
+        backend = FakeBackend([[], ["quit"]])
+        app = DashboardApp(
+            state, backend, Canvas(640, 480, state.theme.bg), worker=FakeWorker()
+        )
+        app.run()
+        self.assertTrue(state.scanning)
+        self.assertEqual((state.scan_done, state.scan_total), (0, 0))
+
+    def test_check_worker_resets_the_progress(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+        app.worker = ProgressWorker(
+            progress_done=2,
+            progress_total=5,
+            finished=True,
+            snapshot=Snapshot(
+                systems=[SystemStats(name="gb", display_name="Game Boy", games=3)]
+            ),
+        )
+        state.scanning = True
+        state.scan_done = 2
+        state.scan_total = 5
+        app.check_worker()
+        self.assertFalse(state.scanning)
+        self.assertEqual((state.scan_done, state.scan_total), (0, 0))
+
+    def test_start_scan_resets_the_progress_before_the_worker_starts(self):
+        state = self.make_state()
+        seen = []
+
+        class RecordingWorker(FakeWorker):
+            def start(self):
+                seen.append((state.scan_done, state.scan_total))
+                super().start()
+
+        app = DashboardApp(
+            state,
+            FakeBackend([]),
+            Canvas(640, 480, state.theme.bg),
+            scan_factory=RecordingWorker,
+        )
+        state.scan_done = 4
+        state.scan_total = 9
+        state.set_tab(SETTINGS_TAB)
+        app.handle_action("down")  # force_sync row
+        app.handle_action("accept")
+        self.assertEqual(seen, [(0, 0)])
+
+    def test_change_summary_compares_with_the_previous_snapshot(self):
+        state = self.make_state()  # 2 systems, 30 games, 300 bytes
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+        app.worker = FakeWorker(
+            finished=True,
+            snapshot=Snapshot(
+                systems=[
+                    SystemStats(
+                        name="gb", display_name="Game Boy", games=25, size_bytes=300
+                    )
+                ]
+            ),
+        )
+        state.scanning = True
+        app.check_worker()
+        self.assertIsNotNone(state.last_delta)
+        self.assertEqual(state.last_delta.games, -5)
+        self.assertEqual(state.last_delta.systems, -1)
+        self.assertEqual(state.last_delta.size_bytes, 0)
+
+    def test_change_summary_is_none_without_previous_data(self):
+        for snapshot in (
+            Snapshot(  # the "no data yet" placeholder of the first run
+                generated_at=0.0,
+                systems=[SystemStats(name="snes", display_name="SNES", games=10)],
+            ),
+            Snapshot(systems=[]),
+        ):
+            state = DashboardState(snapshot)
+            app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+            app.worker = FakeWorker(
+                finished=True,
+                snapshot=Snapshot(
+                    systems=[SystemStats(name="gb", display_name="Game Boy", games=3)]
+                ),
+            )
+            state.scanning = True
+            app.check_worker()
+            self.assertIsNone(state.last_delta)
+
+    def test_scan_error_leaves_the_change_summary_untouched(self):
+        state = self.make_state()
+        app = DashboardApp(state, FakeBackend([]), Canvas(640, 480, state.theme.bg))
+        summary = object()
+        state.last_delta = summary
+        app.worker = FakeWorker(finished=True, error=RuntimeError("permission denied"))
+        app.check_worker()
+        self.assertIs(state.last_delta, summary)
 
     def test_scan_result_updates_state_and_saves_cache_atomically(self):
         with tempfile.TemporaryDirectory() as td:
@@ -208,19 +365,19 @@ class SettingsAppTests(unittest.TestCase):
             app = DashboardApp(
                 state, FakeBackend([]), self.canvas(state), settings_path=path
             )
-            for _ in range(4):
+            for _ in range(SETTINGS_TAB):
                 app.handle_action("next_view")
             self.assertEqual(state.tab, SETTINGS_TAB)
             app.handle_action("next_view")  # leaves to tab 0, nothing changed
             self.assertEqual(state.tab, 0)
             self.assertFalse(os.path.exists(path))
-            for _ in range(4):
+            for _ in range(SETTINGS_TAB):
                 app.handle_action("next_view")
             for _ in range(3):
                 app.handle_action("down")  # theme row
             app.handle_action("right")  # matrix
             app.handle_action("back")  # leaves to the tab we came from and saves
-            self.assertEqual(state.tab, 3)
+            self.assertEqual(state.tab, TAB_HEALTH)
             self.assertEqual(load_settings(path), Settings(theme="matrix"))
 
     def test_quitting_saves(self):

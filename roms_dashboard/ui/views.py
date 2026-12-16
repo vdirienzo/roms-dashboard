@@ -10,7 +10,16 @@ from .. import aggregate
 from ..model import SystemStats
 from . import state as state_mod
 from .canvas import Canvas, Color
-from .format import format_int, format_pct, format_size
+from .format import (
+    format_int,
+    format_pct,
+    format_seconds,
+    format_signed_int,
+    format_signed_pct,
+    format_signed_size,
+    format_size,
+)
+from .health_view import render_health
 from .state import DashboardState
 from .settings_view import render_settings
 from .theme import Theme, mix
@@ -49,6 +58,34 @@ def fit_text(canvas: Canvas, text: str, font: str, max_width: int) -> str:
         else:
             high = mid - 1
     return text[:low] + ellipsis
+
+
+def wrap_text(canvas: Canvas, text: str, font: str, max_width: int) -> list[str]:
+    """Greedy word wrap on spaces; no line is wider than max_width.
+
+    A word that does not fit on a line of its own is cut with an ellipsis.
+    Empty or blank text has no lines, and neither has a width that fits
+    nothing.
+    """
+    if max_width <= 0:
+        return []
+    lines: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = word if not current else f"{current} {word}"
+        if canvas.text_width(candidate, font) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = ""
+        if canvas.text_width(word, font) <= max_width:
+            current = word
+        else:
+            lines.append(fit_text(canvas, word, font, max_width))
+    if current:
+        lines.append(current)
+    return lines
 
 
 def _anim(state: DashboardState, now: float, delay_ms: float = 0.0) -> float:
@@ -348,8 +385,13 @@ def _hint_pairs(state: DashboardState) -> list[tuple[str, str]]:
             ("B", state.tr("hint.back")),
         ]
     hints = [("L1/R1", state.tr("hint.view"))]
-    if state.tab in (1, 2, 3):
+    if state.tab in state_mod.LIST_TABS:
         hints.append(("Up/Down", state.tr("hint.move")))
+    if state.tab == state_mod.TAB_SYSTEMS:
+        hints.append(("X", state.tr("hint.sort")))
+        hints.append(("Y", state.tr("hint.filter")))
+    elif state.tab == state_mod.TAB_SCRAPING:
+        hints.append(("Y", state.tr("hint.filter")))
     hints.append(("Start/Select", state.tr("hint.exit")))
     return hints
 
@@ -360,6 +402,7 @@ def view_hints(state: DashboardState) -> str:
 
 def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     t = state.theme
+    lang = state.settings.language
     # Neon slash mark
     canvas.line(13, 27, 21, 12, t.cyan, 2)
     canvas.line(19, 27, 27, 12, t.magenta, 2)
@@ -373,14 +416,29 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     if state.scanning:
         phase = int(now * 4) % 2
         accent = t.cyan if phase == 0 else mix(t.cyan, t.text, 0.55)
-        status = state.tr("status.scanning")
+        if state.scan_total > 0:
+            status = state.tr(
+                "status.scanning_progress",
+                done=format_int(state.scan_done, lang),
+                total=format_int(state.scan_total, lang),
+            )
+        else:
+            status = state.tr("status.scanning")
     elif state.status_error and state.status_text:
         accent = t.red
         status = state.tr("status.error")
     elif state.snapshot.systems:
         stamp = time.strftime("%H:%M", time.localtime(state.snapshot.generated_at))
         accent = t.lime
-        status = state.tr("status.synced", stamp=stamp)
+        seconds = state.snapshot.scan_seconds
+        if seconds > 0:
+            status = state.tr(
+                "status.synced_duration",
+                stamp=stamp,
+                seconds=format_seconds(seconds, lang),
+            )
+        else:
+            status = state.tr("status.synced", stamp=stamp)
     else:
         accent = t.muted
         status = state.tr("status.no_data")
@@ -395,13 +453,33 @@ def _draw_header(canvas: Canvas, state: DashboardState, now: float) -> None:
     canvas.fill_rect(0, 41, 104, 1, t.cyan)
 
 
+def tab_widths(canvas: Canvas, state: DashboardState) -> list[int]:
+    """Width of every tab: each title gets its own width plus a share of the rest.
+
+    The six titles do not fit at equal width, so a tab is as wide as its
+    title in bold plus 16 px (at least 56 px); what the strip has left is
+    shared equally, the remainder going one pixel at a time to the first
+    tabs, so the widths add up to WIDTH.
+    """
+    count = len(state_mod.TABS)
+    base = [
+        max(56, canvas.text_width(state.tab_title(idx), "bold") + 16)
+        for idx in range(count)
+    ]
+    spare = WIDTH - sum(base)
+    if spare < 0:
+        return [WIDTH // count] * count
+    extra, rest = divmod(spare, count)
+    return [w + extra + (1 if idx < rest else 0) for idx, w in enumerate(base)]
+
+
 def _draw_tabs(canvas: Canvas, state: DashboardState) -> None:
     t = state.theme
     y = 43
     h = 29
-    tab_w = WIDTH // len(state_mod.TABS)
-    for idx in range(len(state_mod.TABS)):
-        x = idx * tab_w
+    widths = tab_widths(canvas, state)
+    x = 0
+    for idx, tab_w in enumerate(widths):
         active = idx == state.tab
         if active:
             _chamfer_fill(canvas, x + 7, y + 3, tab_w - 14, h - 5, 6, mix(t.bg, t.cyan, 0.55))
@@ -412,6 +490,7 @@ def _draw_tabs(canvas: Canvas, state: DashboardState) -> None:
         title = fit_text(canvas, state.tab_title(idx), font, tab_w - 16)
         tw = canvas.text_width(title, font)
         canvas.draw_text(x + (tab_w - tw) // 2, y + 7, title, color, font)
+        x += tab_w
     canvas.hline(0, 73, WIDTH, t.border)
 
 
@@ -509,11 +588,26 @@ def _render_summary(canvas: Canvas, state: DashboardState, now: float) -> None:
             MARGIN + idx * (card_w + gap),
             y,
             card_w,
-            96,
+            86,
             label,
             value,
             sub,
             color,
+        )
+
+    # The cards end at y = 170: the change summary of the last scan sits
+    # between them and the second row of panels.
+    if state.last_delta is not None:
+        d = state.last_delta
+        line = state.tr(
+            "delta.since",
+            roms=format_signed_int(d.games, lang),
+            size=format_signed_size(d.size_bytes, lang),
+            image=format_signed_pct(d.coverage_image_pct, lang),
+            desc=format_signed_pct(d.coverage_desc_pct, lang),
+        )
+        _center_text(
+            canvas, WIDTH // 2, 174, fit_text(canvas, line, "small", 608), t.muted, "small"
         )
 
     row2_y = 188
@@ -763,16 +857,23 @@ def _render_systems(canvas: Canvas, state: DashboardState, now: float) -> None:
     _panel(canvas, t, left_x, top, left_w, height, accent=t.cyan)
     _panel(canvas, t, right_x, top, right_w, height, accent=t.magenta)
 
-    canvas.draw_text(left_x + 12, top + 9, state.tr("systems.title"), t.text, "bold")
+    title = state.tr("systems.title")
+    canvas.draw_text(left_x + 12, top + 9, title, t.text, "bold")
+    title_right = left_x + 12 + canvas.text_width(title, "bold")
     count_text = state.tr("common.sys_count", count=format_int(len(systems), lang))
-    cw = _chip(
-        canvas, t,
-        left_x + left_w - 12 - (canvas.text_width(count_text, "small") + 10),
-        top + 9,
-        count_text,
-        t.cyan,
+    chip_x = left_x + left_w - 12 - (canvas.text_width(count_text, "small") + 10)
+    _chip(canvas, t, chip_x, top + 9, count_text, t.cyan)
+    # Right to left from the count chip: the sort, then the extension filter.
+    # A chip is drawn only while it stays clear of the title.
+    ext_text = (
+        state.tr("ext.all") if state.ext_filter is None else f".{state.ext_filter}"
     )
-    del cw
+    for text, color in ((state.tr(f"sort.{state.sort_key}"), t.cyan), (ext_text, t.violet)):
+        chip_w = canvas.text_width(text, "small") + 10
+        if chip_x - 6 - chip_w < title_right + 8:
+            break
+        chip_x -= 6 + chip_w
+        _chip(canvas, t, chip_x, top + 9, text, color)
 
     canvas.draw_text(
         left_x + 26, top + 30, state.tr("systems.column.system"), t.faint, "small"
@@ -1281,6 +1382,14 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     canvas.draw_text(
         ix, list_y + 9, state.tr("scraping.coverage_by_system"), t.text, "bold"
     )
+    filter_text = state.tr(f"filter.{state.scrape_filter}")
+    _chip(
+        canvas, t,
+        ix + iw - (canvas.text_width(filter_text, "small") + 10),
+        list_y + 9,
+        filter_text,
+        t.magenta,
+    )
     systems = state.current_systems()
 
     if not systems:
@@ -1388,12 +1497,13 @@ def _render_scrape(canvas: Canvas, state: DashboardState, now: float) -> None:
     )
 
 
-RENDERERS: dict[int, Callable[[Canvas, DashboardState, float], None]] = {
-    0: _render_summary,
-    1: _render_systems,
-    2: _render_storage,
-    3: _render_scrape,
-    4: render_settings,
+RENDERERS: dict[str, Callable[[Canvas, DashboardState, float], None]] = {
+    "overview": _render_summary,
+    "systems": _render_systems,
+    "storage": _render_storage,
+    "scraping": _render_scrape,
+    "health": render_health,
+    "settings": render_settings,
 }
 
 
@@ -1409,7 +1519,11 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.ext_filter,
         state.scrape_filter,
         id(state.snapshot),
+        state.snapshot.scan_seconds,
         state.scanning,
+        state.scan_done,
+        state.scan_total,
+        state.last_delta,
         pulse,
         state.status_error,
         state.status_text,
@@ -1427,7 +1541,7 @@ def _render_all(canvas: Canvas, state: DashboardState, now: float) -> None:
     _draw_background(canvas, t)
     _draw_header(canvas, state, now)
     _draw_tabs(canvas, state)
-    RENDERERS[state.tab](canvas, state, now)
+    RENDERERS[state_mod.TABS[state.tab]](canvas, state, now)
     _draw_footer(canvas, state)
 
 

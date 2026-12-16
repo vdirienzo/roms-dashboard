@@ -14,6 +14,7 @@ class GermanCatalogTests(unittest.TestCase):
 
     def test_spot_checks(self):
         self.assertEqual(tr("de", "status.synced", stamp="23:59"), "SYNCHRONISIERT 23:59")
+        self.assertEqual(tr("de", "tab.health"), "Diagnose")
         self.assertEqual(tr("de", "tab.settings"), "Einstellungen")
         self.assertEqual(tr("de", "settings.on"), "AN")
         self.assertEqual(tr("de", "systems.name_unconfigured", name="x"), "x · nicht konfiguriert")

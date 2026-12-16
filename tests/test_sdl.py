@@ -22,14 +22,20 @@ class InputMapTests(unittest.TestCase):
         self.assertEqual(input_map.key_to_action(8), "back")  # Backspace
         self.assertEqual(input_map.key_to_action(27), "quit")  # Escape
         self.assertEqual(input_map.key_to_action(ord("q")), "quit")
-        for sym in (ord("x"), ord("y"), ord("z"), 1073741901):  # X, Y, Z, End
-            self.assertIsNone(input_map.key_to_action(sym), sym)
+        # New bindings, pending validation on the device (PC keyboard).
+        self.assertEqual(input_map.key_to_action(ord("x")), "sort")
+        self.assertEqual(input_map.key_to_action(ord("y")), "filter")
+        self.assertEqual(input_map.key_to_action(1073741898), "page_up")  # Home
+        self.assertEqual(input_map.key_to_action(1073741901), "page_down")  # End
+        self.assertIsNone(input_map.key_to_action(ord("z")))  # Z stays unbound
 
     def test_keyboard_constants(self):
         self.assertEqual(input_map.SDLK_BACKSPACE, 8)
         self.assertEqual(input_map.SDLK_RETURN, 13)
         self.assertEqual(input_map.SDLK_ESCAPE, 27)
         self.assertEqual(input_map.SDLK_SPACE, 32)
+        self.assertEqual(input_map.SDLK_HOME, 1073741898)
+        self.assertEqual(input_map.SDLK_END, 1073741901)
         self.assertEqual(input_map.SDLK_PAGEUP, 1073741899)
         self.assertEqual(input_map.SDLK_PAGEDOWN, 1073741902)
         self.assertEqual(input_map.SDLK_LEFT, 1073741904)
@@ -40,11 +46,13 @@ class InputMapTests(unittest.TestCase):
     def test_controller_buttons(self):
         # KNULLI names the face buttons by direction: the printed A is the
         # EAST button, which SDL reports as B (button 1); printed B is SOUTH =
-        # SDL A (button 0). X (2) and Y (3) stay unbound.
+        # SDL A (button 0). The printed X is NORTH = SDL Y (button 3) and the
+        # printed Y is WEST = SDL X (button 2): the ids come from the SDL
+        # GameController API and are pending validation on the device.
         self.assertEqual(input_map.controller_button_to_action(0), "back")
         self.assertEqual(input_map.controller_button_to_action(1), "accept")
-        self.assertIsNone(input_map.controller_button_to_action(2))
-        self.assertIsNone(input_map.controller_button_to_action(3))
+        self.assertEqual(input_map.controller_button_to_action(2), "filter")  # printed Y
+        self.assertEqual(input_map.controller_button_to_action(3), "sort")  # printed X
         self.assertEqual(input_map.controller_button_to_action(4), "quit")  # Select
         self.assertEqual(input_map.controller_button_to_action(6), "quit")  # Start
         self.assertEqual(input_map.controller_button_to_action(9), "prev_view")  # L1
@@ -62,15 +70,21 @@ class InputMapTests(unittest.TestCase):
         self.assertEqual(input_map.controller_axis_to_action(1, 20000), "down")
         self.assertIsNone(input_map.controller_axis_to_action(1, 5000))
         self.assertIsNone(input_map.controller_axis_to_action(2, 20000))  # right stick
-        self.assertIsNone(input_map.controller_axis_to_action(4, 20000))  # trigger
+        # Triggers rest at 0 and only go positive, so only the positive side is
+        # tested. The ids are pending validation on the device.
+        self.assertEqual(input_map.controller_axis_to_action(4, 20000), "page_up")
+        self.assertEqual(input_map.controller_axis_to_action(5, 20000), "page_down")
+        self.assertIsNone(input_map.controller_axis_to_action(4, 5000))  # not pressed
+        self.assertIsNone(input_map.controller_axis_to_action(5, 0))  # at rest
 
     def test_raw_joystick_fallback_buttons(self):
         # Generic raw joystick following the SDL controller button order:
-        # SDL A (0) is the printed B, SDL B (1) is the printed A.
+        # SDL A (0) is the printed B, SDL B (1) is the printed A, SDL X (2) is
+        # the printed Y and SDL Y (3) is the printed X.
         self.assertEqual(input_map.joystick_button_to_action(0), "back")
         self.assertEqual(input_map.joystick_button_to_action(1), "accept")
-        self.assertIsNone(input_map.joystick_button_to_action(2))
-        self.assertIsNone(input_map.joystick_button_to_action(3))
+        self.assertEqual(input_map.joystick_button_to_action(2), "filter")  # printed Y
+        self.assertEqual(input_map.joystick_button_to_action(3), "sort")  # printed X
         self.assertEqual(input_map.joystick_button_to_action(4), "quit")  # Select
         self.assertEqual(input_map.joystick_button_to_action(6), "quit")  # Start
         self.assertIsNone(input_map.joystick_button_to_action(7))
@@ -93,14 +107,19 @@ class InputMapTests(unittest.TestCase):
         # Raw ids from es_input.cfg ("Anbernic RG40XX-H Controller") and measured
         # on the console: printed A = 3, B = 4, X = 6, Y = 5, L1 = 7, R1 = 8,
         # Select = 9, Start = 10, Function = 11, L3 = 12, L2 = 13, R2 = 14,
-        # R3 = 15. X and Y (6, 5) stay unbound.
+        # R3 = 15. The X, Y, L2 and R2 ids come from es_input.cfg and are
+        # pending validation on the device.
         expected = {
             3: "accept",
             4: "back",
+            5: "filter",
+            6: "sort",
             7: "prev_view",
             8: "next_view",
             9: "quit",
             10: "quit",
+            13: "page_up",
+            14: "page_down",
         }
         for button in range(17):
             self.assertEqual(
@@ -133,6 +152,10 @@ class InputMapTests(unittest.TestCase):
                 "next_view",
                 "accept",
                 "back",
+                "sort",
+                "filter",
+                "page_up",
+                "page_down",
             },
         )
 
@@ -150,6 +173,30 @@ class InputMapTests(unittest.TestCase):
         self.assertEqual(input_map.axis_to_action(7, -20000), "up")
         self.assertIsNone(input_map.axis_to_action(0, 5000))
         self.assertIsNone(input_map.axis_to_action(2, 20000))
+        # Triggers rest at 0 and only go positive, so only the positive side is
+        # tested. The ids are pending validation on the device.
+        self.assertEqual(input_map.axis_to_action(4, 20000), "page_up")
+        self.assertEqual(input_map.axis_to_action(5, 20000), "page_down")
+        self.assertIsNone(input_map.axis_to_action(4, 5000))  # not pressed
+        self.assertIsNone(input_map.axis_to_action(5, 0))  # at rest
+        # The Anbernic profile leaves the trigger axes unbound: L2/R2 are the
+        # buttons 13/14 there, and binding the axes too could emit one press
+        # twice. The other axes keep working with that profile.
+        self.assertIsNone(input_map.axis_to_action(4, 20000, profile="anbernic"))
+        self.assertIsNone(input_map.axis_to_action(5, 20000, profile="anbernic"))
+        for axis, value, action in (
+            (0, -20000, "left"),
+            (0, 20000, "right"),
+            (1, -20000, "up"),
+            (1, 20000, "down"),
+            (6, 20000, "right"),
+            (7, -20000, "up"),
+        ):
+            self.assertEqual(
+                input_map.axis_to_action(axis, value, profile="anbernic"),
+                action,
+                f"anbernic axis {axis} value {value}",
+            )
 
 
 class SdlEventConstantsTests(unittest.TestCase):
@@ -188,6 +235,8 @@ class SdlKeyNameTests(unittest.TestCase):
             input_map.SDLK_RETURN: "Return",
             input_map.SDLK_ESCAPE: "Escape",
             input_map.SDLK_SPACE: "Space",
+            input_map.SDLK_HOME: "Home",
+            input_map.SDLK_END: "End",
             input_map.SDLK_PAGEUP: "PageUp",
             input_map.SDLK_PAGEDOWN: "PageDown",
             input_map.SDLK_LEFT: "Left",
@@ -359,6 +408,107 @@ print("SDL_OK")
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("SDL_OK", proc.stdout)
+
+    def test_repeat_guard_window_and_source(self):
+        """The guard drops only the same source inside the 80 ms window."""
+        from unittest import mock
+
+        from roms_dashboard.ui.sdl import INPUT_LOG_ENV, SdlBackend
+
+        clock = [100.0]
+        with mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            # Nothing is written to disk: the diagnostic log stays disabled.
+            os.environ.pop(INPUT_LOG_ENV, None)
+            try:
+                backend = SdlBackend(width=640, height=480, fullscreen=False)
+            except RuntimeError as exc:
+                self.skipTest(f"SDL dummy video driver not available: {exc}")
+        backend._clock = lambda: clock[0]
+        try:
+            trigger = ("axis", 0, 4)
+            self.assertFalse(backend._repeat_too_fast(trigger, "page_up"))
+            clock[0] = 100.05  # 50 ms later: same control, same action
+            self.assertTrue(backend._repeat_too_fast(trigger, "page_up"))
+            clock[0] = 100.06  # another control, same action: not affected
+            self.assertFalse(backend._repeat_too_fast(("button", 0, 13), "page_up"))
+            clock[0] = 100.2  # 150 ms after the last guard call on the trigger
+            # (200 ms after its emit): outside the 80 ms window, so allowed.
+            self.assertFalse(backend._repeat_too_fast(trigger, "page_up"))
+        finally:
+            backend.close()
+
+    def _dummy_backend(self, clock):
+        """Open a backend under the dummy driver with a fake clock."""
+        from unittest import mock
+
+        from roms_dashboard.ui.sdl import INPUT_LOG_ENV, SdlBackend
+
+        with mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            # Nothing is written to disk: the diagnostic log stays disabled.
+            os.environ.pop(INPUT_LOG_ENV, None)
+            try:
+                backend = SdlBackend(width=640, height=480, fullscreen=False)
+            except RuntimeError as exc:
+                self.skipTest(f"SDL dummy video driver not available: {exc}")
+        backend._clock = lambda: clock[0]
+        return backend
+
+    def _push_axis_event(self, backend, axis, value):
+        """Queue a real SDL_JOYAXISMOTION event for the next poll_events()."""
+        import ctypes
+
+        from roms_dashboard.ui import sdl
+
+        lib = backend.lib
+        lib.SDL_PushEvent.argtypes = [ctypes.POINTER(sdl.SDL_Event)]
+        lib.SDL_PushEvent.restype = ctypes.c_int
+        event = sdl.SDL_Event()
+        event.type = sdl.SDL_JOYAXISMOTION
+        event.jaxis.axis = axis
+        event.jaxis.value = value
+        self.assertEqual(lib.SDL_PushEvent(ctypes.byref(event)), 1)
+
+    def test_trigger_axis_uses_the_backend_profile(self):
+        """poll_events hands its own joystick profile to the axis mapping.
+
+        On the Anbernic raw path L2 is the button 13, so axis 4 must stay
+        silent: dropping profile=self.joystick_profile would let one press
+        emit "page_up" from the button and again from the axis.
+        """
+        clock = [100.0]
+        backend = self._dummy_backend(clock)
+        try:
+            backend.input_source = "joystick"
+            backend.joystick_profile = "anbernic"
+            self._push_axis_event(backend, 4, 20000)
+            self.assertEqual(backend.poll_events(0), [])
+            backend.joystick_profile = "generic"
+            self._push_axis_event(backend, 4, 20000)
+            self.assertEqual(backend.poll_events(0), ["page_up"])
+        finally:
+            backend.close()
+
+    def test_trigger_axis_repeat_guard_in_poll_events(self):
+        """Two crossings 50 ms apart emit once; the next needs the gap."""
+        clock = [100.0]
+        backend = self._dummy_backend(clock)
+        try:
+            backend.input_source = "joystick"
+            backend.joystick_profile = "generic"
+            self._push_axis_event(backend, 4, 20000)  # first crossing
+            self.assertEqual(backend.poll_events(0), ["page_up"])
+            self._push_axis_event(backend, 4, 0)  # released
+            self.assertEqual(backend.poll_events(0), [])
+            clock[0] = 100.05  # second crossing 50 ms after the first one
+            self._push_axis_event(backend, 4, 20000)
+            self.assertEqual(backend.poll_events(0), [])
+            self._push_axis_event(backend, 4, 0)  # released again
+            self.assertEqual(backend.poll_events(0), [])
+            clock[0] = 100.2  # 150 ms after the last guard call on the trigger
+            self._push_axis_event(backend, 4, 20000)
+            self.assertEqual(backend.poll_events(0), ["page_up"])
+        finally:
+            backend.close()
 
 
 if __name__ == "__main__":
