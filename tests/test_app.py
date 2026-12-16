@@ -753,14 +753,45 @@ class SettingsAppTests(unittest.TestCase):
             state.set_tab(SETTINGS_TAB)
             for _ in range(SETTINGS_ROWS.index("export_report")):
                 app.handle_action("down")  # export_report row
-            self.assertFalse(state.pending_report)
-            app.handle_action("accept")
             report_path = os.path.join(td, "report.txt")
+            self.assertFalse(state.pending_report)
+            app.handle_action("accept")  # open confirmation modal
+            self.assertTrue(state.report_confirm)
+            self.assertEqual(state.report_confirm_choice, "cancel")
+            self.assertEqual(state.report_target_path, report_path)
+            self.assertFalse(os.path.exists(report_path))
+            app.handle_action("right")  # select Export
+            app.handle_action("accept")  # confirm and write
+            self.assertFalse(state.report_confirm)
             self.assertFalse(state.pending_report)
             self.assertEqual(state.report_status, "done")
             self.assertEqual(state.report_path, report_path)
             self.assertEqual(state.report_error, "")
             self.assertTrue(os.path.getsize(report_path) > 0)
+
+    def test_export_report_cancel_does_not_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "settings.json")
+            state = self.make_state()
+            app = DashboardApp(
+                state, FakeBackend([]), self.canvas(state), settings_path=path
+            )
+            state.set_tab(SETTINGS_TAB)
+            state.settings_row = SETTINGS_ROWS.index("export_report")
+            app.handle_action("accept")
+            self.assertTrue(state.report_confirm)
+            self.assertEqual(
+                state.report_target_path, os.path.join(td, "report.txt")
+            )
+            app.handle_action("accept")  # Cancel is selected by default
+            self.assertFalse(state.report_confirm)
+            self.assertFalse(state.pending_report)
+            self.assertEqual(state.report_status, "")
+            self.assertFalse(os.path.exists(os.path.join(td, "report.txt")))
+            app.handle_action("accept")  # reopen
+            app.handle_action("back")  # B cancels
+            self.assertFalse(state.report_confirm)
+            self.assertFalse(os.path.exists(os.path.join(td, "report.txt")))
 
     def test_export_report_without_settings_uses_the_default_path(self):
         with tempfile.TemporaryDirectory() as td:
@@ -773,6 +804,10 @@ class SettingsAppTests(unittest.TestCase):
             with mock.patch(
                 "roms_dashboard.app.report.default_report_path", return_value=target
             ):
+                app.handle_action("accept")
+                self.assertTrue(state.report_confirm)
+                self.assertEqual(state.report_target_path, target)
+                app.handle_action("right")
                 app.handle_action("accept")
             self.assertEqual(state.report_status, "done")
             self.assertEqual(state.report_path, target)
@@ -792,6 +827,8 @@ class SettingsAppTests(unittest.TestCase):
                 "roms_dashboard.app.report.write_report",
                 side_effect=OSError("read-only"),
             ):
+                app.handle_action("accept")
+                app.handle_action("right")
                 app.handle_action("accept")
             self.assertEqual(state.report_status, "error")
             self.assertIn("read-only", state.report_error)
@@ -813,6 +850,8 @@ class SettingsAppTests(unittest.TestCase):
                 "roms_dashboard.app.report.write_report",
                 side_effect=ValueError("surrogates not allowed"),
             ):
+                app.handle_action("accept")
+                app.handle_action("right")
                 app.handle_action("accept")
             self.assertEqual(state.report_status, "error")
             self.assertIn("surrogates not allowed", state.report_error)

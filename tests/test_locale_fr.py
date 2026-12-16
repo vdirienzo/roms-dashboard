@@ -18,6 +18,8 @@ class FrenchCatalogTests(unittest.TestCase):
         self.assertEqual(tr("fr", "tab.settings"), "Réglages")
         self.assertEqual(tr("fr", "tab.profile"), "Profil")
         self.assertEqual(tr("fr", "settings.export_report"), "Exporter le rapport")
+        self.assertEqual(tr("fr", "settings.export_confirm"), "Le rapport sera enregistré dans :")
+        self.assertEqual(tr("fr", "settings.cancel"), "Annuler")
         self.assertEqual(tr("fr", "settings.on"), "OUI")
         self.assertEqual(tr("fr", "settings.idle_never"), "Jamais")
         self.assertEqual(tr("fr", "settings.idle_minutes", minutes="30"), "30 min")

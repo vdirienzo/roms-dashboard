@@ -116,12 +116,15 @@ class DashboardApp:
         self.state.mark_settings_saved(pending)
         self._log(f"settings saved path={self.settings_path}")
 
+    def _report_path(self) -> str:
+        """The target of the text report, shown in the confirmation modal."""
+        if self.settings_path:
+            return os.path.join(os.path.dirname(self.settings_path), "report.txt")
+        return report.default_report_path()
+
     def _export_report(self) -> None:
         """Write the text report next to the settings file, or to its default path."""
-        if self.settings_path:
-            path = os.path.join(os.path.dirname(self.settings_path), "report.txt")
-        else:
-            path = report.default_report_path()
+        path = self._report_path()
         try:
             report.write_report(path, self.state.snapshot, self.state.settings.language)
         except (OSError, ValueError) as exc:
@@ -237,6 +240,8 @@ class DashboardApp:
             self.state.settings.theme,
         )
         self.state.handle_action(action)
+        if self.state.report_confirm:
+            self.state.report_target_path = self._report_path()
         after = (
             self.state.tab,
             self.state.sort_key,

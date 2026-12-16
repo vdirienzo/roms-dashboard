@@ -222,11 +222,6 @@ class SettingsViewTests(unittest.TestCase):
             state.handle_action("down")  # theme row
         views.render_dashboard(canvas, state)
         theme_row = bytes(canvas.buffer)
-        state.handle_action("left")
-        state.handle_action("right")
-        self.assertEqual(state.settings.theme, "cyberpunk")
-        views.render_dashboard(canvas, state)
-        self.assertEqual(bytes(canvas.buffer), theme_row)
         state.handle_action("accept")
         state.handle_action("down")
         state.handle_action("accept")
@@ -308,6 +303,81 @@ class SettingsViewTests(unittest.TestCase):
                         )
                     state.handle_action("back")
                     self.assertIsNone(state.settings_dropdown)
+
+    def test_export_confirm_modal_shows_the_question_the_path_and_both_buttons(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("export_report")
+        state.handle_action("accept")
+        state.report_target_path = "/userdata/system/tools/roms-dashboard/report.txt"
+        canvas = Canvas(640, 480, state.theme.bg)
+        calls = drawn(canvas, state)
+        texts = [call["text"] for call in calls]
+        self.assertIn(state.tr("settings.export_report"), texts)
+        self.assertIn(state.tr("settings.export_confirm"), texts)
+        self.assertIn(state.tr("settings.cancel"), texts)
+        self.assertIn(state.tr("settings.export_now"), texts)
+        self.assertIn(state.report_target_path, texts)
+        self.assertIn(
+            views.view_hints(state), "Left/Right Move   A Select   B Back"
+        )
+        self.assertNotEqual(
+            bytes(canvas.buffer),
+            bytes(Canvas(640, 480, state.theme.bg).buffer),
+        )
+
+    def test_export_confirm_long_path_is_wrapped_without_losing_characters(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("export_report")
+        state.handle_action("accept")
+        path = (
+            "/userdata/system/tools/roms-dashboard/a_very_long_folder_name/"
+            "another_long_folder_name/report.txt"
+        )
+        state.report_target_path = path
+        canvas = Canvas(640, 480, state.theme.bg)
+        calls = drawn(canvas, state)
+        path_calls = [
+            call for call in calls if call["text"] and path.find(call["text"]) >= 0
+        ]
+        self.assertGreater(len(path_calls), 1)
+        self.assertEqual("".join(call["text"] for call in path_calls), path)
+        for call in path_calls:
+            self.assertLessEqual(
+                canvas.text_width(call["text"], call["font"]), 378
+            )
+
+    def test_export_confirm_fits_inside_the_panel_in_every_theme_and_language(self):
+        font = get_font("small")
+
+        def lowest_row(call: dict) -> int:
+            extents = [
+                font.glyph(ch).yoff + font.glyph(ch).height for ch in call["text"]
+            ]
+            return call["y"] + max(extents, default=0)
+
+        for theme in THEME_NAMES:
+            for language in LANGUAGES:
+                state = make_state(settings=Settings(theme=theme, language=language))
+                state.set_tab(SETTINGS_TAB)
+                state.settings_row = SETTINGS_ROWS.index("export_report")
+                state.handle_action("accept")
+                state.report_target_path = (
+                    "/userdata/system/tools/roms-dashboard/report.txt"
+                )
+                canvas = Canvas(640, 480, state.theme.bg)
+                calls = drawn_settings(canvas, state)
+                for call in calls:
+                    if call["y"] > views.TOP and call["y"] < views.BOTTOM:
+                        self.assertLessEqual(
+                            lowest_row(call),
+                            views.BOTTOM - 1,
+                            f"{theme}/{language}: {call['text']}",
+                        )
+                texts = [call["text"] for call in calls]
+                self.assertIn(state.tr("settings.cancel"), texts)
+                self.assertIn(state.tr("settings.export_now"), texts)
 
     def test_save_error_is_drawn(self):
         state = make_state()

@@ -6,8 +6,13 @@ import os
 
 from .canvas import Canvas
 from .i18n import LANGUAGE_NAMES
-from .state import SETTINGS_ROWS, DashboardState
-from .theme import THEME_LABELS
+from .state import (
+    REPORT_CHOICE_CANCEL,
+    REPORT_CHOICE_EXPORT,
+    SETTINGS_ROWS,
+    DashboardState,
+)
+from .theme import THEME_LABELS, mix
 
 ROW_H = 36
 ROW_TOP = 34
@@ -49,6 +54,127 @@ def _row_value(state: DashboardState, row: str) -> tuple[str, str, str]:
             "text",
         )
     return "choice", THEME_LABELS[state.settings.theme], "text"
+
+
+def _wrap_path(canvas: Canvas, path: str, font: str, max_width: int) -> list[str]:
+    """Split a path across lines without losing any character.
+
+    Lines prefer to break after a slash; a single segment wider than
+    max_width is cut between characters.
+    """
+    if not path or max_width <= 0:
+        return []
+    pieces: list[str] = []
+    start = 0
+    for index, char in enumerate(path):
+        if char == "/" and index + 1 > start:
+            pieces.append(path[start : index + 1])
+            start = index + 1
+    if start < len(path):
+        pieces.append(path[start:])
+    lines: list[str] = []
+    current = ""
+    for piece in pieces:
+        candidate = current + piece
+        if canvas.text_width(candidate, font) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = ""
+        while canvas.text_width(piece, font) > max_width and len(piece) > 1:
+            low, high = 1, len(piece)
+            while low < high:
+                mid = (low + high + 1) // 2
+                if canvas.text_width(piece[:mid], font) <= max_width:
+                    low = mid
+                else:
+                    high = mid - 1
+            lines.append(piece[:low])
+            piece = piece[low:]
+        current = piece
+    if current:
+        lines.append(current)
+    return lines
+
+
+def _draw_export_confirm(
+    canvas: Canvas,
+    state: DashboardState,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+) -> None:
+    from . import views
+
+    t = state.theme
+    pop_w = min(420, w - 60)
+    pop_x = x + (w - pop_w) // 2
+    pbx = pop_x + 18
+    pbw = pop_w - 36
+    path_lines = _wrap_path(
+        canvas, state.report_target_path, "small", pbw - 20
+    )
+    path_box_h = max(24, 8 + max(1, len(path_lines)) * 14)
+    path_box_rel = 58
+    buttons_rel = path_box_rel + path_box_h + 14
+    btn_gap = 14
+    btn_w = (pop_w - 36 - btn_gap) // 2
+    btn_h = 28
+    pop_h = buttons_rel + btn_h + 14
+    pop_y = y + max(10, (h - pop_h) // 2)
+    views._panel(
+        canvas,
+        t,
+        pop_x,
+        pop_y,
+        pop_w,
+        pop_h,
+        accent=t.cyan,
+        fill=t.panel_deep,
+        border=t.border_hi,
+        cut=7,
+    )
+    title = views.fit_text(
+        canvas, state.tr("settings.export_report"), "bold", pop_w - 28
+    )
+    canvas.draw_text(pop_x + 14, pop_y + 10, title, t.text, "bold")
+    views._divider(canvas, t, pop_x + 12, pop_y + 29, pop_w - 24, t.cyan)
+    question = views.fit_text(
+        canvas, state.tr("settings.export_confirm"), "normal", pop_w - 36
+    )
+    canvas.draw_text(pop_x + 18, pop_y + 40, question, t.text, "normal")
+    pb_y = pop_y + path_box_rel
+    views._chamfer_fill(canvas, pbx, pb_y, pbw, path_box_h, 4, t.panel_alt)
+    canvas.fill_rect(pbx, pb_y, 3, path_box_h, t.cyan)
+    for index, line in enumerate(path_lines):
+        canvas.draw_text(pbx + 10, pb_y + 5 + index * 14, line, t.cyan, "small")
+    buttons_y = pop_y + buttons_rel
+    choices = (
+        (REPORT_CHOICE_CANCEL, state.tr("settings.cancel")),
+        (REPORT_CHOICE_EXPORT, state.tr("settings.export_now")),
+    )
+    for index, (choice, label) in enumerate(choices):
+        bx = pop_x + 18 + index * (btn_w + btn_gap)
+        selected = state.report_confirm_choice == choice
+        border = t.cyan if selected else t.border
+        fill = mix(t.bg, t.cyan, 0.35) if selected else t.panel
+        views._chamfer_fill(canvas, bx, buttons_y, btn_w, btn_h, 4, border)
+        views._chamfer_fill(
+            canvas, bx + 1, buttons_y + 1, btn_w - 2, btn_h - 2, 3, fill
+        )
+        if selected:
+            canvas.fill_rect(bx + 8, buttons_y + btn_h - 4, btn_w - 16, 2, t.cyan)
+        font = "bold" if selected else "normal"
+        tw = canvas.text_width(label, font)
+        canvas.draw_text(
+            bx + (btn_w - tw) // 2,
+            buttons_y + 9,
+            label,
+            t.text if selected else t.muted,
+            font,
+        )
 
 
 def _draw_dropdown(
@@ -174,4 +300,7 @@ def render_settings(canvas: Canvas, state: DashboardState, now: float) -> None:
             canvas, state.tr("settings.export_error"), "normal", w - 24
         )
         canvas.draw_text(x + 12, status_y, message, t.red, "normal")
-    _draw_dropdown(canvas, state, x, y, w, h)
+    if state.report_confirm:
+        _draw_export_confirm(canvas, state, x, y, w, h)
+    else:
+        _draw_dropdown(canvas, state, x, y, w, h)

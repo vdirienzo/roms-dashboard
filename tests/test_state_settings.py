@@ -83,6 +83,9 @@ class SettingsStateTests(unittest.TestCase):
         self.assertFalse(state.settings.show_clock)
         self.assertIsNone(state.settings_dropdown)
         self.assertEqual(state.settings_dropdown_index, 0)
+        self.assertFalse(state.report_confirm)
+        self.assertEqual(state.report_confirm_choice, "cancel")
+        self.assertEqual(state.report_target_path, "")
         self.assertFalse(state.pending_sync)
         self.assertFalse(state.pending_report)
         self.assertEqual(state.report_status, "")
@@ -133,17 +136,32 @@ class SettingsStateTests(unittest.TestCase):
         state.handle_action("back")
         self.assertEqual(state.tab, TAB_HEALTH)
 
-    def test_left_and_right_change_tabs_only_outside_settings(self):
+    def test_left_and_right_switch_tabs_including_from_settings(self):
         state = make_state()
         state.handle_action("right")
         self.assertEqual(state.tab, TAB_SYSTEMS)
         state.set_tab(SETTINGS_TAB)
-        state.handle_action("right")
-        self.assertEqual(state.tab, SETTINGS_TAB)
+        state.handle_action("right")  # wraps from Settings to Overview
+        self.assertEqual(state.tab, TAB_OVERVIEW)
         self.assertIsNone(state.settings_to_save())
-        state.handle_action("left")
+        state.handle_action("left")  # and back to Settings
+        self.assertEqual(state.tab, SETTINGS_TAB)
+        state.handle_action("left")  # to the previous tab (Profile)
+        self.assertEqual(state.tab, TAB_PROFILE)
         self.assertTrue(state.settings.sync_on_start)
         self.assertIsNone(state.settings_to_save())
+
+    def test_dropdown_owns_left_right_while_open(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("language")
+        state.handle_action("accept")
+        self.assertEqual(state.settings_dropdown, "language")
+        state.handle_action("right")
+        self.assertEqual(state.tab, SETTINGS_TAB)
+        self.assertEqual(state.settings_dropdown_index, 1)
+        state.handle_action("left")
+        self.assertEqual(state.settings_dropdown_index, 0)
         self.assertEqual(state.tab, SETTINGS_TAB)
 
     def test_row_index_is_clamped(self):
@@ -313,22 +331,52 @@ class SettingsStateTests(unittest.TestCase):
         demo.handle_action("accept")
         self.assertFalse(demo.pending_sync)
 
-    def test_export_report_row(self):
+    def test_export_report_opens_a_cancel_by_default_confirmation_modal(self):
         state = make_state()
         state.set_tab(SETTINGS_TAB)
         for _ in range(SETTINGS_ROWS.index("export_report")):
             state.handle_action("down")
         self.assertEqual(SETTINGS_ROWS[state.settings_row], "export_report")
         self.assertFalse(state.pending_report)
-        state.handle_action("left")
-        state.handle_action("right")
+        state.handle_action("accept")
+        self.assertTrue(state.report_confirm)
+        self.assertEqual(state.report_confirm_choice, "cancel")
         self.assertFalse(state.pending_report)
         self.assertIsNone(state.settings_to_save())
+
+        # Left selects Cancel; right selects Export.
+        state.handle_action("right")
+        self.assertEqual(state.report_confirm_choice, "export")
+        state.handle_action("left")
+        self.assertEqual(state.report_confirm_choice, "cancel")
+        state.handle_action("down")
+        self.assertEqual(state.report_confirm_choice, "export")
+        state.handle_action("up")
+        self.assertEqual(state.report_confirm_choice, "cancel")
+
+        # Accepting Cancel closes the modal without asking for a report.
         state.handle_action("accept")
+        self.assertFalse(state.report_confirm)
+        self.assertFalse(state.pending_report)
+
+    def test_export_report_confirm_exports_and_back_cancels(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("export_report")
+        state.handle_action("accept")
+        state.handle_action("back")
+        self.assertFalse(state.report_confirm)
+        self.assertFalse(state.pending_report)
+
+        state.handle_action("accept")
+        state.handle_action("right")
+        self.assertEqual(state.report_confirm_choice, "export")
+        state.handle_action("accept")
+        self.assertFalse(state.report_confirm)
         self.assertTrue(state.pending_report)
         self.assertIsNone(state.settings_to_save())
 
-        # The other rows never ask for a report.
+        # The other rows never open the report confirmation.
         for row, name in enumerate(SETTINGS_ROWS):
             if name == "export_report":
                 continue
@@ -338,14 +386,37 @@ class SettingsStateTests(unittest.TestCase):
                 other.handle_action("down")
             other.handle_action("accept")
             self.assertFalse(other.pending_report, name)
+            self.assertFalse(other.report_confirm, name)
 
         # Writing the report also works in --demo.
         demo = make_state(sync_enabled=False)
         demo.set_tab(SETTINGS_TAB)
-        for _ in range(SETTINGS_ROWS.index("export_report")):
-            demo.handle_action("down")
+        demo.settings_row = SETTINGS_ROWS.index("export_report")
+        demo.handle_action("accept")
+        demo.handle_action("right")
         demo.handle_action("accept")
         self.assertTrue(demo.pending_report)
+
+    def test_report_confirmation_closes_when_leaving_the_settings_tab(self):
+        state = make_state()
+        state.set_tab(SETTINGS_TAB)
+        state.settings_row = SETTINGS_ROWS.index("export_report")
+        state.handle_action("accept")
+        self.assertTrue(state.report_confirm)
+        state.handle_action("next_view")
+        self.assertEqual(state.tab, 0)
+        self.assertFalse(state.report_confirm)
+        state.set_tab(SETTINGS_TAB)
+        state.handle_action("accept")
+        self.assertTrue(state.report_confirm)
+        state.handle_action("right")
+        self.assertEqual(state.report_confirm_choice, "export")
+        state.handle_action("left")  # modal owns left/right: selects Cancel
+        self.assertEqual(state.tab, SETTINGS_TAB)
+        self.assertEqual(state.report_confirm_choice, "cancel")
+        state.handle_action("next_view")
+        self.assertEqual(state.tab, 0)
+        self.assertFalse(state.report_confirm)
 
     def test_save_keeps_overridden_fields_that_were_not_changed(self):
         loaded = Settings(language="fr", theme="matrix", sync_on_start=True)

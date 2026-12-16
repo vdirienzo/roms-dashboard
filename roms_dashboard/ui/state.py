@@ -47,6 +47,8 @@ SETTINGS_ROWS = (
     "idle_timeout",
 )
 SETTINGS_CHOICE_ROWS = ("language", "theme", "idle_timeout")
+REPORT_CHOICE_CANCEL = "cancel"
+REPORT_CHOICE_EXPORT = "export"
 
 SORT_KEYS = aggregate.SORT_KEYS
 SCRAPE_FILTERS = aggregate.SCRAPE_FILTERS
@@ -97,7 +99,10 @@ class DashboardState:
         self.settings_dropdown_index = 0
         self.pending_sync = False
         self.settings_error = ""
-        # Text report: asked for in the settings window, written by the app.
+        # Text report: confirmation modal, then written by the app.
+        self.report_confirm = False
+        self.report_confirm_choice = REPORT_CHOICE_CANCEL
+        self.report_target_path = ""
         self.pending_report = False
         self.report_status = ""  # "" | "done" | "error"
         self.report_path = ""
@@ -209,6 +214,8 @@ class DashboardState:
         target = index % len(TABS)
         if target != self.tab:
             self.settings_dropdown = None
+            self.report_confirm = False
+            self.report_confirm_choice = REPORT_CHOICE_CANCEL
         if target == SETTINGS_TAB and self.tab != SETTINGS_TAB:
             self._prev_tab = self.tab
         self.tab = target
@@ -330,17 +337,35 @@ class DashboardState:
         if self.settings_dropdown is not None:
             self._handle_settings_dropdown_action(action)
             return
+        if self.report_confirm:
+            self._handle_report_confirm_action(action)
+            return
         row = SETTINGS_ROWS[self.settings_row]
         if action == "up":
             self.settings_row = max(0, self.settings_row - 1)
         elif action == "down":
             self.settings_row = min(len(SETTINGS_ROWS) - 1, self.settings_row + 1)
+        elif action == "left":
+            self.set_tab(self.tab - 1)
+        elif action == "right":
+            self.set_tab(self.tab + 1)
         elif action == "accept":
             self._accept_row(row)
         elif action == "back":
             self.set_tab(self._prev_tab)
-        # Left and right do nothing: values are changed through the dropdown
-        # or the toggle opened with accept (A).
+
+    def _handle_report_confirm_action(self, action: str) -> None:
+        if action in ("left", "up"):
+            self.report_confirm_choice = REPORT_CHOICE_CANCEL
+        elif action in ("right", "down"):
+            self.report_confirm_choice = REPORT_CHOICE_EXPORT
+        elif action == "accept":
+            self.pending_report = self.report_confirm_choice == REPORT_CHOICE_EXPORT
+            self.report_confirm = False
+            self.report_confirm_choice = REPORT_CHOICE_CANCEL
+        elif action == "back":
+            self.report_confirm = False
+            self.report_confirm_choice = REPORT_CHOICE_CANCEL
 
     def _handle_settings_dropdown_action(self, action: str) -> None:
         row = self.settings_dropdown
@@ -367,7 +392,9 @@ class DashboardState:
             if self.sync_enabled and not self.scanning:
                 self.pending_sync = True
         elif row == "export_report":
-            # Writing the report also works in --demo.
-            self.pending_report = True
+            # Ask first; the app fills in the target path shown in the modal.
+            self.report_confirm = True
+            self.report_confirm_choice = REPORT_CHOICE_CANCEL
+            self.report_target_path = ""
         elif row in SETTINGS_CHOICE_ROWS:
             self._open_settings_dropdown(row)

@@ -462,6 +462,12 @@ def _draw_keycap(
 
 def _hint_pairs(state: DashboardState) -> list[tuple[str, str]]:
     if state.tab == state_mod.SETTINGS_TAB:
+        if state.report_confirm:
+            return [
+                ("Left/Right", state.tr("hint.move")),
+                ("A", state.tr("hint.select")),
+                ("B", state.tr("hint.back")),
+            ]
         if state.settings_dropdown is not None:
             return [
                 ("Up/Down", state.tr("hint.move")),
@@ -1645,6 +1651,9 @@ def _frame_key(canvas: Canvas, state: DashboardState, now: float) -> tuple:
         state.settings_row,
         state.settings_dropdown,
         state.settings_dropdown_index,
+        state.report_confirm,
+        state.report_confirm_choice,
+        state.report_target_path,
         state.settings_error,
         state.report_status,
         state.report_path,

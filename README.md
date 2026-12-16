@@ -44,8 +44,9 @@ The interface is 640×480. The images below were rendered by the app itself
 with `python3 main.py --demo --preview <dir> --theme <theme> --no-settings`,
 so they show the same pixels the console draws, with demo data instead of a
 real ROM library. The battery and clock chips are off by default and therefore
-do not appear in these captures; the last three images show the Settings
-Theme dropdown opened from the same demo state.
+do not appear in these captures; the last six images show the Settings Theme
+dropdown and the Export report confirmation modal opened from the same demo
+state.
 
 | | | |
 |---|---|---|
@@ -53,15 +54,17 @@ Theme dropdown opened from the same demo state.
 | <a href="docs/screenshots/overview-synthwave.png"><img src="docs/screenshots/overview-synthwave.png" width="300" alt="Overview view in the Synthwave theme"></a><br>**Overview · Synthwave** | <a href="docs/screenshots/overview-game-boy.png"><img src="docs/screenshots/overview-game-boy.png" width="300" alt="Overview view in the Game Boy theme"></a><br>**Overview · Game Boy** | <a href="docs/screenshots/settings-cyberpunk.png"><img src="docs/screenshots/settings-cyberpunk.png" width="300" alt="Settings view in the Cyberpunk theme"></a><br>**Settings · Cyberpunk** |
 | <a href="docs/screenshots/systems-synthwave.png"><img src="docs/screenshots/systems-synthwave.png" width="300" alt="Systems view in the Synthwave theme"></a><br>**Systems · Synthwave** | <a href="docs/screenshots/storage-amber-crt.png"><img src="docs/screenshots/storage-amber-crt.png" width="300" alt="Storage view in the Amber CRT theme"></a><br>**Storage · Amber CRT** | <a href="docs/screenshots/scraping-matrix.png"><img src="docs/screenshots/scraping-matrix.png" width="300" alt="Scraping view in the Matrix theme"></a><br>**Scraping · Matrix** |
 | <a href="docs/screenshots/settings-dropdown-cyberpunk.png"><img src="docs/screenshots/settings-dropdown-cyberpunk.png" width="300" alt="Settings Theme dropdown in the Cyberpunk theme"></a><br>**Dropdown · Cyberpunk** | <a href="docs/screenshots/settings-dropdown-matrix.png"><img src="docs/screenshots/settings-dropdown-matrix.png" width="300" alt="Settings Theme dropdown in the Matrix theme"></a><br>**Dropdown · Matrix** | <a href="docs/screenshots/settings-dropdown-synthwave.png"><img src="docs/screenshots/settings-dropdown-synthwave.png" width="300" alt="Settings Theme dropdown in the Synthwave theme"></a><br>**Dropdown · Synthwave** |
+| <a href="docs/screenshots/settings-export-cyberpunk.png"><img src="docs/screenshots/settings-export-cyberpunk.png" width="300" alt="Export report confirmation in the Cyberpunk theme"></a><br>**Export confirm · Cyberpunk** | <a href="docs/screenshots/settings-export-matrix.png"><img src="docs/screenshots/settings-export-matrix.png" width="300" alt="Export report confirmation in the Matrix theme"></a><br>**Export confirm · Matrix** | <a href="docs/screenshots/settings-export-synthwave.png"><img src="docs/screenshots/settings-export-synthwave.png" width="300" alt="Export report confirmation in the Synthwave theme"></a><br>**Export confirm · Synthwave** |
 
 ## Features
 
 ### Seven views
 
-L1 / R1 switch between seven views and the selection wraps around; left / right
-do the same on every view except Settings, where values are changed through
-the dropdown or toggle opened with **A**. The footer shows the keys available
-in the current view and the view number (`1/7` … `7/7`).
+L1 / R1 and left / right (D-pad or stick) switch between seven views and the
+selection wraps around, including into and out of Settings. Inside Settings,
+values are changed through the dropdown, toggle or confirmation modal opened
+with **A**. The footer shows the keys available in the current view and the
+view number (`1/7` … `7/7`).
 
 | View | What it answers |
 |---|---|
@@ -144,19 +147,24 @@ The seventh tab is titled Settings. It has eight rows:
 | Export report | `EXPORT` | — |
 | Idle exit | `Never`, `1 min`, `5 min`, `10 min`, `30 min` | 5 min |
 
-Up / down move between the rows (they stop at the first and the last one) and
-left / right do nothing on the rows themselves. **A** toggles Sync on start,
-Show battery and Show clock, starts Force sync, exports the report, and opens
-a dropdown for Language, Theme and Idle exit. In the dropdown, up / down move
+Up / down move between the rows (they stop at the first and the last one).
+Left / right and L1 / R1 switch views out of Settings, just like on every
+other view. **A** toggles Sync on start, Show battery and Show clock, starts
+Force sync, opens the Export report confirmation, and opens a dropdown for
+Language, Theme and Idle exit. In the dropdown, up / down or left / right move
 the highlight and wrap around, **A** applies the highlighted value and closes
-it, and **B** closes it without changing anything. **B** outside a dropdown
+it, and **B** closes it without changing anything. **B** outside a dialog
 returns to the view you came from; L1 / R1 and Start / Select work here as in
 every view.
 
-**Export report** writes `report.txt` next to `settings.json`, in the language
-of the interface, and the line under the rows shows `Report saved: report.txt`
-in green or `Could not write the report` in red. The result is cleared every
-time the tab is opened again, and the export also works in `--demo`.
+**Export report** opens a confirmation modal that shows the question and the
+full destination path (`.../report.txt`, wrapped over lines when it is long).
+**Cancel** is selected by default; left / right or up / down choose **Cancel**
+or **Export**, **A** confirms and **B** cancels. Only confirming **Export**
+writes `report.txt` next to `settings.json`, in the language of the interface,
+and then the line under the rows shows `Report saved: report.txt` in green or
+`Could not write the report` in red. The result is cleared every time the tab
+is opened again, and the export also works in `--demo`.
 
 The settings are saved when you leave the tab (B, L1 or R1) and when you exit
 the app, and only when something changed. If the file cannot be written the
@@ -187,17 +195,17 @@ window shows `Could not save settings` in red and tries again the next time.
 | Action | Gamepad | Keyboard (PC) | Available in |
 |---|---|---|---|
 | Switch view | L1 / R1 | PageUp / PageDown | all views |
-| Switch view | D-pad left / right, stick left / right | ← / → | all views except Settings |
+| Switch view | D-pad left / right, stick left / right | ← / → | all views (outside dialogs) |
 | Move selection | D-pad up / down, stick up / down | ↑ / ↓ | Systems, Storage, Scraping, Health |
 | Jump a page | L2 / R2 | Home / End | Systems, Storage, Scraping, Health |
 | Sort | X | X | Systems |
 | Filter | Y | Y | Systems, Scraping |
 | Move row | D-pad up / down, stick up / down | ↑ / ↓ | Settings |
-| Toggle, run or open dropdown | A | Enter or Space | Settings |
-| Move in dropdown | D-pad up / down, stick up / down | ↑ / ↓ | Settings dropdown |
-| Confirm dropdown | A | Enter or Space | Settings dropdown |
-| Cancel dropdown | B | Backspace | Settings dropdown |
-| Leave Settings (saves) | B, L1 / R1 | Backspace, PageUp / PageDown | Settings |
+| Toggle, run or open modal/dropdown | A | Enter or Space | Settings |
+| Move in dialog | D-pad arrows, stick | arrows | Settings dropdown or export confirmation |
+| Confirm dialog | A | Enter or Space | Settings dropdown or export confirmation |
+| Cancel dialog | B | Backspace | Settings dropdown or export confirmation |
+| Leave Settings (saves) | B, L1 / R1, D-pad left / right | Backspace, PageUp / PageDown, ← / → | Settings (outside dialogs) |
 | Exit to EmulationStation | Start or Select | Esc or Q | all views |
 
 **A** and **B** are bound in Settings only. **X** cycles the sort on Systems;
@@ -208,7 +216,8 @@ Scraping) and stop at the first and the last row. The footer keycaps show no
 L2/R2 hint (there is no room for it), so it is documented here only: they list
 L1/R1, Up/Down where there is a list, X and Y where they are bound and
 Start/Select; in Settings they are L1/R1, Up/Down, A and B, and with a
-dropdown open Up/Down, A and B.
+dropdown open Up/Down, A and B, and with the export confirmation open
+Left/Right, A and B.
 
 ### How input is handled
 
@@ -466,11 +475,14 @@ stored in `settings.json` next to the app
   OFF. While Show battery is off the app does not read
   `/sys/class/power_supply`; while Show clock is off it does not sample the
   clock.
-- **Export report** (not stored) writes `report.txt` in the folder of the
-  settings file (with `--no-settings`, next to the default settings path), in
-  the language of the interface, and shows the result under the rows.
+- **Export report** (not stored) opens a confirmation modal showing the full
+  destination path; Cancel is selected by default and only confirming Export
+  writes `report.txt` in the folder of the settings file (with `--no-settings`,
+  next to the default settings path), in the language of the interface, and
+  shows the result under the rows. The path shown in the modal is the exact
+  path the exporter uses.
 - **Language** changes every label and the number format. Each catalog holds
-  128 keys. `--scan-only` keeps printing English. Language and theme names are
+  130 keys. `--scan-only` keeps printing English. Language and theme names are
   shown in their own language and are not translated.
 - **Theme** recolors the whole interface; bars and the donut animate in every
   theme.
@@ -511,8 +523,8 @@ previews and the tests possible.
   cached under a key built from what can change it: the view, the selection,
   the sort and filters, the snapshot, the scan progress and the change
   summary, the status, the theme and the language, the settings (row, open
-  dropdown and its highlight, messages, idle exit, chip visibility), the
-  battery and the clock. During an animation only the bar fills and the donut
+  dropdown and its highlight, export confirmation and target path, messages,
+  idle exit, chip visibility), the battery and the clock. During an animation only the bar fills and the donut
   are redrawn on top of that cached layer, which keeps the animation cheap on
   the console's CPU.
 - Each bar grows with an ease-out curve over 520 ms, with staggered delays;
@@ -823,7 +835,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-392 tests, standard library only, a few seconds. They cover the counting rules
+400 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings,
 duplicates, name lists and their caps, genres, years, play statistics, scan
 progress and duration), the snapshot JSON and the atomic cache (schema
@@ -832,13 +844,14 @@ the change summary, the findings and the Profile aggregations, the text
 report, the battery reading, the canvas primitives, number formatting in the
 five languages, the glyphs of the embedded font, the settings model (version
 3, idle exit, Show battery and Show clock) and its atomic write, the five
-themes and their contrast, the 128 keys of the five catalogs, the navigation
-state (seven tabs, sort, filter, paging), the eight settings rows and the
-dropdown (open, arrows, A confirm, B cancel), the rendering of every view in
-every theme and language (including empty and scanning states and the
-animation), the Health and Profile views, the app loop with a fake backend
-(progress, change summary, visible battery and clock, idle exit, report
-export), the command-line
+themes and their contrast, the 130 keys of the five catalogs, the navigation
+state (seven tabs, sort, filter, paging), the eight settings rows, the
+dropdown and the Export report confirmation modal (path shown, Cancel default,
+arrows, A confirm, B cancel), the rendering of every view in every theme and
+language (including empty and scanning states and the animation), the Health
+and Profile views, the app loop with a fake backend (progress, change summary,
+visible battery and clock, idle exit, report export after confirmation), the
+command-line
 options, the input mappings of every profile (including X, Y, L2 and R2) and
 an SDL2 smoke test with the dummy video driver (skipped when `libSDL2` is not
 installed).
@@ -934,15 +947,18 @@ Validated on a real RG40XX-H with KNULLI:
 The three phases added since (scan progress, change summary, X/Y and L2/R2
 and the Health tab; per-ROM data, the Profile tab and the text report;
 battery and clock chips and the idle exit) and the Settings rework (Show
-battery and Show clock, dropdowns changed with A) were verified on a PC only:
-392 unit tests and headless previews. Nothing of them has been run on the
-console yet.
+battery and Show clock, dropdowns changed with A, export confirmation modal)
+were verified on a PC only: 400 unit tests and headless previews. Nothing of
+them has been run on the console yet.
 
 Not yet validated on the console (pending):
 
-- The settings window: the seventh tab, the eight rows, the dropdowns
-  (arrows to choose, A to confirm, B to cancel), Show battery / Show clock
-  off by default, and saving when the tab is left and when the app exits.
+- The settings window: the seventh tab, the eight rows, the dropdowns and the
+  Export report confirmation modal (path shown, arrows to choose, A to
+  confirm, B to cancel, Cancel by default), Show battery / Show clock off by
+  default, and saving when the tab is left and when the app exits.
+- D-pad left / right and the left stick leaving Settings to the neighbouring
+  views, while L1 / R1 keep switching views.
 - The five themes and the five languages, including the text that does not
   fit.
 - The A and B bindings of the Settings tab, with `ROM_DASHBOARD_INPUT_LOG`

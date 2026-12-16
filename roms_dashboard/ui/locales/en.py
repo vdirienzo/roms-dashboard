@@ -121,6 +121,8 @@ STRINGS = {
     "settings.export_now": "EXPORT",
     "settings.export_done": "Report saved: {file}",
     "settings.export_error": "Could not write the report",
+    "settings.export_confirm": "The report will be saved to:",
+    "settings.cancel": "Cancel",
     "settings.idle_timeout": "Idle exit",
     "settings.idle_never": "Never",
     "settings.idle_minutes": "{minutes} min",

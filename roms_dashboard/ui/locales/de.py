@@ -121,6 +121,8 @@ STRINGS = {
     "settings.export_now": "EXPORT",
     "settings.export_done": "Bericht gespeichert: {file}",
     "settings.export_error": "Bericht konnte nicht geschrieben werden",
+    "settings.export_confirm": "Der Bericht wird gespeichert unter:",
+    "settings.cancel": "Abbrechen",
     "settings.idle_timeout": "Automatisch beenden",
     "settings.idle_never": "Nie",
     "settings.idle_minutes": "{minutes} min",

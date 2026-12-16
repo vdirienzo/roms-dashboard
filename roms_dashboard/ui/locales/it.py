@@ -121,6 +121,8 @@ STRINGS = {
     "settings.export_now": "ESPORTA",
     "settings.export_done": "Rapporto salvato: {file}",
     "settings.export_error": "Impossibile scrivere il rapporto",
+    "settings.export_confirm": "Il rapporto verrà salvato in:",
+    "settings.cancel": "Annulla",
     "settings.idle_timeout": "Uscita per inattività",
     "settings.idle_never": "Mai",
     "settings.idle_minutes": "{minutes} min",

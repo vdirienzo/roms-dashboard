@@ -370,6 +370,12 @@ class ViewsTests(unittest.TestCase):
         self.assertEqual(
             views.view_hints(state), "Up/Down Move   A Select   B Back"
         )
+        state.handle_action("back")
+        state.settings_row = state_mod.SETTINGS_ROWS.index("export_report")
+        state.handle_action("accept")
+        self.assertEqual(
+            views.view_hints(state), "Left/Right Move   A Select   B Back"
+        )
         for hint in hints.values():
             self.assertNotIn("L2/R2", hint)
 

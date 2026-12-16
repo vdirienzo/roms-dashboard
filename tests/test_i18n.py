@@ -44,7 +44,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_english_catalog_is_complete(self):
         english = STRINGS["en"]
-        self.assertEqual(len(english), 128)
+        self.assertEqual(len(english), 130)
         for key, text in english.items():
             self.assertTrue(text.strip(), key)
 
@@ -81,6 +81,18 @@ class TrTests(unittest.TestCase):
         self.assertEqual(tr("en", "status.scanning"), "SCANNING")
         self.assertEqual(tr("en", "status.synced", stamp="23:59"), "SYNCED 23:59")
         self.assertEqual(tr("en", "common.count_of", count="1", total="2"), "1 of 2")
+
+    def test_settings_export_confirm_and_cancel(self):
+        expected = {
+            "en": ("The report will be saved to:", "Cancel"),
+            "es": ("El informe se guardará en:", "Cancelar"),
+            "fr": ("Le rapport sera enregistré dans :", "Annuler"),
+            "it": ("Il rapporto verrà salvato in:", "Annulla"),
+            "de": ("Der Bericht wird gespeichert unter:", "Abbrechen"),
+        }
+        for lang, (confirm, cancel) in expected.items():
+            self.assertEqual(tr(lang, "settings.export_confirm"), confirm, lang)
+            self.assertEqual(tr(lang, "settings.cancel"), cancel, lang)
 
     def test_unknown_language_falls_back_to_english(self):
         self.assertEqual(tr("pt", "status.scanning"), "SCANNING")
