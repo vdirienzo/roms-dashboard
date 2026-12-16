@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from .model import PlayedGame, Snapshot, SystemStats
+from .scanner import MAX_MOST_PLAYED, MAX_NAMES_PER_LIST
 
 # (name, display name, games, size in MiB, main ext, image %, desc %)
 SYSTEMS = [
@@ -102,19 +103,19 @@ GAME_TITLES = {
 
 DUPLICATE_GROUPS = {
     "snes": [
-        ["Super Mario World (USA).sfc", "Super Mario World (Europe).sfc"],
-        ["Chrono Trigger (USA).sfc", "Chrono Trigger (Japan).sfc"],
+        ["Super Mario World (USA).7z", "Super Mario World (Europe).7z"],
+        ["Chrono Trigger (USA).zip", "Chrono Trigger (Japan).zip"],
     ],
     "megadrive": [
-        ["Sonic the Hedgehog 2 (USA).md", "Sonic the Hedgehog 2 (World).md"],
-        ["Gunstar Heroes (USA).md", "Gunstar Heroes (Europe).md"],
+        ["Sonic the Hedgehog 2 (USA).7z", "Sonic the Hedgehog 2 (World).7z"],
+        ["Gunstar Heroes (USA).zip", "Gunstar Heroes (Europe).zip"],
     ],
     "psx": [
         ["Final Fantasy VII (Disc 1).chd", "Final Fantasy VII (Disc 1) (Rev 1).chd"],
         ["Metal Gear Solid (USA).chd", "Metal Gear Solid (Europe).chd"],
     ],
     "gb": [
-        ["Tetris (World).gb", "Tetris (Japan).gb"],
+        ["Tetris (World).7z", "Tetris (Japan).7z"],
     ],
 }
 
@@ -195,13 +196,19 @@ def _distribute(total: int, weights: list[int]) -> list[int]:
     return counts
 
 
-def _sample_names(name: str, display: str, count: int, offset: int = 0) -> list[str]:
-    if count <= 0:
+def _rom_names(name: str, display: str, count: int) -> list[str]:
+    """Unique file names, capped like the scanner lists (200 entries)."""
+    total = min(max(0, count), MAX_NAMES_PER_LIST)
+    if total <= 0:
         return []
     pool = GAME_TITLES.get(name)
     if not pool:
         pool = tuple(f"{display} Demo {i + 1}" for i in range(4))
-    return [pool[(offset + i) % len(pool)] for i in range(min(count, 3))]
+    names: list[str] = []
+    for index in range(total):
+        base = pool[index % len(pool)]
+        names.append(base if index < len(pool) else f"{base} {index + 1}")
+    return names
 
 
 def build_demo_snapshot() -> Snapshot:
@@ -225,11 +232,19 @@ def build_demo_snapshot() -> Snapshot:
             ext_sizes = {main_ext: size}
         with_image = min(games, round(games * image_pct / 100))
         with_desc = min(games, round(games * desc_pct / 100))
-        unlisted = min(games - with_image, rng.choice([0, 0, 0, 1, 2])) if image_pct < 100 else 0
-        gamelist_entries = games - unlisted + (rng.choice([0, 0, 1, 3]) if name in ("mame", "snes", "nes") else 0)
-
         missing_image = games - with_image
         missing_desc = games - with_desc
+        unlisted = (
+            min(
+                missing_image,
+                missing_desc,
+                rng.choice([0, 0, 0, 1, 2]),
+            )
+            if image_pct < 100
+            else 0
+        )
+        gamelist_entries = games - unlisted + (rng.choice([0, 0, 1, 3]) if name in ("mame", "snes", "nes") else 0)
+
         ghost = max(0, gamelist_entries - (games - unlisted))
         if name in ("mame", "snes", "nes", "psx") and ghost == 0:
             ghost = 1 + (index % 3)
@@ -258,19 +273,28 @@ def build_demo_snapshot() -> Snapshot:
             for year, count in zip(years_chosen, _distribute(with_year, year_weights))
         }
 
-        explicit_played = [
-            PlayedGame(name=title, playcount=playcount, gametime=gametime, lastplayed=lastplayed)
-            for title, playcount, gametime, lastplayed in DEMO_PLAYED.get(name, [])
-        ]
-        played = max(
-            len(explicit_played),
-            max(1, round(games * (0.03 + (index % 4) * 0.02))) if games >= 3 else 0,
+        explicit_played = sorted(
+            (
+                PlayedGame(
+                    name=title,
+                    playcount=playcount,
+                    gametime=gametime,
+                    lastplayed=lastplayed,
+                )
+                for title, playcount, gametime, lastplayed in DEMO_PLAYED.get(name, [])
+            ),
+            key=lambda game: (-game.gametime, -game.playcount, game.name),
         )
-        play_seconds = max(
-            sum(game.gametime for game in explicit_played),
-            played * (900 + (index % 5) * 600),
-        )
-        favorites = min(played, max(1, played // 3)) if played else 0
+        played = len(explicit_played)
+        play_seconds = sum(game.gametime for game in explicit_played)
+        favorites = min(played, max(1, played // 2)) if played else 0
+        most_played = explicit_played[:MAX_MOST_PLAYED]
+
+        all_names = _rom_names(name, display, games)
+        unlisted_names = all_names[: min(unlisted, len(all_names))]
+        missing_image_names = all_names[: min(missing_image, len(all_names))]
+        missing_desc_names = all_names[: min(missing_desc, len(all_names))]
+        ghost_names = _rom_names(name, display, ghost)
 
         systems.append(
             SystemStats(
@@ -288,10 +312,10 @@ def build_demo_snapshot() -> Snapshot:
                 missing_image=missing_image,
                 missing_desc=missing_desc,
                 ghost=ghost,
-                unlisted_names=_sample_names(name, display, unlisted, 0),
-                missing_image_names=_sample_names(name, display, missing_image, 1),
-                missing_desc_names=_sample_names(name, display, missing_desc, 2),
-                ghost_names=_sample_names(name, display, ghost, 3),
+                unlisted_names=unlisted_names,
+                missing_image_names=missing_image_names,
+                missing_desc_names=missing_desc_names,
+                ghost_names=ghost_names,
                 duplicate_groups=duplicate_groups,
                 duplicate_files=duplicate_files,
                 duplicate_bytes=duplicate_bytes,
@@ -302,13 +326,13 @@ def build_demo_snapshot() -> Snapshot:
                 played=played,
                 play_seconds=play_seconds,
                 favorites=favorites,
-                most_played=explicit_played,
+                most_played=most_played,
             )
         )
     return Snapshot(
         root="/userdata/roms",
         storage_total=112 * 1024**3,
-        storage_free=int(2.4 * 1024**3),
+        storage_free=int(2.2 * 1024**3),
         systems=systems,
         # The preview and --demo show the duration chip and the warnings row.
         warnings=["Demo data: no console was scanned"],

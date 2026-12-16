@@ -836,7 +836,7 @@ cd roms-dashboard
 python3 -m unittest discover -s tests -t . -v
 ```
 
-404 tests, standard library only, a few seconds. They cover the counting rules
+407 tests, standard library only, a few seconds. They cover the counting rules
 (extensions, folders, exclusions, gamelist matching, ghosts, warnings,
 duplicates, name lists and their caps, genres, years, play statistics, scan
 progress and duration), the snapshot JSON and the atomic cache (schema
@@ -950,7 +950,7 @@ The three phases added since (scan progress, change summary, X/Y and L2/R2
 and the Health tab; per-ROM data, the Profile tab and the text report;
 battery and clock chips and the idle exit) and the Settings rework (Show
 battery and Show clock, dropdowns changed with A, export confirmation modal)
-were verified on a PC only: 404 unit tests and headless previews. Nothing of
+were verified on a PC only: 407 unit tests and headless previews. Nothing of
 them has been run on the console yet.
 
 Not yet validated on the console (pending):
