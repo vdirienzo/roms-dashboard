@@ -96,20 +96,33 @@ class FormatTests(unittest.TestCase):
     def test_format_size(self):
         self.assertEqual(format_size(0), "0 B")
         self.assertEqual(format_size(1023), "1023 B")
-        self.assertEqual(format_size(1024), "1,0 KB")
-        self.assertEqual(format_size(1536), "1,5 KB")
-        self.assertEqual(format_size(1024**3), "1,0 GB")
-        self.assertEqual(format_size(int(50.8 * 1024**3)), "50,8 GB")
-        self.assertEqual(format_size(100 * 1024), "100,0 KB")
-        self.assertEqual(format_size(5 * 1024**4), "5,0 TB")
+        self.assertEqual(format_size(1024), "1.0 KB")
+        self.assertEqual(format_size(1536), "1.5 KB")
+        self.assertEqual(format_size(1024**3), "1.0 GB")
+        self.assertEqual(format_size(int(50.8 * 1024**3)), "50.8 GB")
+        self.assertEqual(format_size(100 * 1024), "100.0 KB")
+        self.assertEqual(format_size(5 * 1024**4), "5.0 TB")
+
+    def test_format_size_per_language(self):
+        self.assertEqual(format_size(1536, "es"), "1,5 KB")
+        self.assertEqual(format_size(1536, "de"), "1,5 KB")
+        self.assertEqual(format_size(1536, "it"), "1,5 KB")
+        self.assertEqual(format_size(1536, "fr"), "1,5 KB")
+        self.assertEqual(format_size(1536, "pt"), "1.5 KB")  # unknown -> English
 
     def test_format_int_and_pct(self):
-        self.assertEqual(format_int(7331), "7.331")
+        self.assertEqual(format_int(7331), "7,331")
         self.assertEqual(format_int(0), "0")
         self.assertEqual(format_int(999), "999")
+        self.assertEqual(format_int(15295, "es"), "15.295")
+        self.assertEqual(format_int(15295, "it"), "15.295")
+        self.assertEqual(format_int(15295, "de"), "15.295")
+        self.assertEqual(format_int(15295, "fr"), "15\u202f295")
+        self.assertEqual(format_int(15295, "pt"), "15,295")
         self.assertEqual(format_pct(0), "0%")
         self.assertEqual(format_pct(42.6), "43%")
         self.assertEqual(format_pct(100), "100%")
+        self.assertEqual(format_pct(100, "fr"), "100%")
 
 
 def sample_snapshot():
